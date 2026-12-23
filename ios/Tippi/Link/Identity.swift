@@ -24,7 +24,7 @@ struct Identity: Sendable {
 }
 
 /// Which device something is from or for: the SHA-256 of its public key.
-struct DeviceID: Hashable, Sendable {
+struct DeviceID: Codable, Hashable, Sendable {
   let bytes: Bytes
 
   init(publicKey: Bytes) {

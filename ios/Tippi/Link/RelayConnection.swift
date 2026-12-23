@@ -31,7 +31,7 @@ final class RelayConnection {
 
   private let socket: any Socket
   private let handlers: Handlers
-  private var isClosed = false
+  private(set) var isClosed = false
   private var nextID = 0
   /// Requests waiting for the relay's answer. Only `find` is answered with a device.
   private var waiting: [Int: Pending<DeviceID?>] = [:]
