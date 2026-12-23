@@ -3,4 +3,10 @@
     <color name="strong">#1E1E21</color>
     <color name="body_text">#52525B</color>
     <color name="icon_background">#1E1E21</color>
+    <color name="raised">#F6F6F7</color>
+    <color name="line">#E6E6E9</color>
+    <color name="field_line">#DADADE</color>
+    <color name="faint">#6E6E78</color>
+    <color name="on_strong">#F4F4F5</color>
+    <color name="danger">#B42318</color>
 </resources>

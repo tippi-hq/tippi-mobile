@@ -41,7 +41,7 @@ class ProtocolTest {
     fun scannedCodeMatches() {
         val vector = vectors.getJSONObject("pairingCode")
         val code = requireNotNull(ScannedCode.parse(vector.getString("link")))
-        assertEquals(vector.getString("relayUrl"), code.relay)
+        assertEquals(RelayAddress.parse(vector.getString("relayUrl")), code.relay)
         assertEquals(vector.getString("host"), code.host.text)
         assertArrayEquals(vector.raw("secret"), code.secret)
         assertEquals(vector.getString("inviteId"), code.invite)
@@ -162,6 +162,8 @@ class TypedCodeTest {
             assertEquals(vectors.getString("inviteId"), code.invite)
         }
         for (text in vectors.texts("notCodes")) assertNull(text, PairingCode.parse(text))
+        // The sign for kelvin looks like a K, and some ways to change case make it one.
+        assertNull(TypedCode.parse("\u212A7QM-4XTP"))
     }
 
     @Test
