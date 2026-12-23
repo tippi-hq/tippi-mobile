@@ -133,9 +133,10 @@ import Testing
     if type == "unpair" { try machines.leave(mac.id) }
     bench.answer = { _, relay in relay.close() }
     phone.isOnScreen = true
-    try await Task.sleep(for: .milliseconds(500))
-    #expect(bench.relays.count == 1)
+    await bench.until { bench.relays.first?.relay.isClosed == true }
+    let start = ContinuousClock.now
     await bench.until { bench.relays.count == 2 }
+    #expect(ContinuousClock.now - start > .milliseconds(900))
   }
 
   @Test func aDeadOldRelayDoesNotHoldUpAPairing() async throws {

@@ -150,9 +150,13 @@ private final class Secrets: PeerSecrets {
   @Test func requestsAreSpreadOut() async throws {
     let relay = FakeRelay { frame, relay in relay.reply("ok", to: frame) }
     let link = try await connect(relay)
+    let start = ContinuousClock.now
     for _ in 0..<150 { Task { try? await link.unpair(FakeRelay.stranger) } }
+    while relay.frames.count < 99 { await Task.yield() }
     try await Task.sleep(for: .milliseconds(200))
-    #expect((99...115).contains(relay.frames.count))
+    // 99 at once, then 40 each second.
+    let allowed = 100 + Int((ContinuousClock.now - start) / .seconds(1) * 40)
+    #expect(relay.frames.count <= allowed)
     link.close()
   }
 
