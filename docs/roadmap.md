@@ -4,9 +4,9 @@ Each step works on iPhone and Android, and is tested on real phones, before the 
 
 | Step | What | Needs first |
 | --- | --- | --- |
-| 1 | Both apps open, and CI builds and tests them | App IDs |
-| 2 | Pair with a computer through the relay, and exchange encrypted messages | Test vectors from tippi cloud. A desktop tippi that connects to the relay |
-| 3 | Load the web UI from the engine and keep a copy. Chats, projects, approvals, settings | Phone layouts in the web UI |
+| 1 | Both apps open, and CI builds and tests them | |
+| 2 | Pair through the relay and exchange encrypted messages, with tippi cloud's own client as the other device | Test vectors from tippi cloud |
+| 3 | Load the web UI from the engine and keep a copy. Chats, projects, approvals, settings | A desktop tippi that connects to the relay. Phone layouts in the web UI |
 | 4 | Offline: read saved chats, and queue messages | |
 | 5 | Push notifications, and proving the app is ours | Push in the relay |
 | 6 | Photos, camera, files, sharing into tippi | File transfer in the relay |
