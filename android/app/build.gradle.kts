@@ -15,7 +15,15 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // What phones use, and what emulators use.
+        ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
     }
+    ndkVersion = "30.0.16248370"
+    externalNativeBuild.cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.31.5"
+    }
+    sourceSets["androidTest"].assets.directories += "../../test-vectors"
     buildFeatures.compose = true
     buildTypes {
         release {
