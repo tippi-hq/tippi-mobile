@@ -74,8 +74,62 @@ know, because the other one may be newer.
 | Type | Fields | When |
 | --- | --- | --- |
 | `name` | `name`: what the device calls itself, at most 64 characters | Whenever it connects, and right after pairing |
+| `request` | `id`, `method`, `path`, `headers`, `body`, `more` | The phone asks the engine for something |
+| `response` | `id`, `status`, `headers`, `body`, `more` | The engine's answer starts |
+| `part` | `id`, `body`, `more` | The next part of a request or an answer |
+| `cancel` | `id` | Either side gives up on a request |
 
 If the relay answers that the two aren't paired, the other device has unpaired in the meantime.
+
+### Requests
+
+The phone uses the engine's own API, the one that the web UI on the computer uses. A request over the link
+is an HTTP request in all but its wrapping.
+
+- **`id`** is 16 random bytes as base64url, new for every request.
+- **`body`** is one part of the content, compressed by itself with raw deflate (RFC 1951) and written as
+  base64. It is left out when there is none. **`more: true`** says that another part follows. A part is
+  small enough for the message to fit the protocol's 64 KB, and whoever receives one that unpacks to more
+  than 1 MB ends the request.
+- **`headers`** have lower-case names. A request carries only `content-type` and `range`. An answer carries
+  all of the engine's, among them the content security policy, but never `set-cookie`.
+- **Events** are the answer to `GET /v1/events`, which never ends: one JSON object a line. When there is
+  nothing to say for 30 seconds, the engine sends a part without a body. After 45 seconds of silence, the
+  phone takes the link for dead.
+- **Answers take turns,** and at most 8 parts wait for their receipt at once. So a large file doesn't hold
+  up a chat.
+- **When the link drops, or a message gets no receipt, the requests it affects end.** The phone may repeat a
+  `GET` by itself. For anything else it says that it doesn't know whether it worked.
+- **Limits:** 32 open requests for each phone, 1 MB for a request, 10 MB for an answer. Larger files wait
+  for step 6, which sends them another way.
+
+### What a phone may ask for
+
+A paired phone acts for its user, so it may use the whole API under `/v1/`, except for `/v1/phones`. Someone
+with a stolen phone could otherwise pair a second one, which would stay after the user unpairs the first.
+The engine refuses everything outside `/v1/` except the files of the web UI.
+
+The engine runs these requests itself. The key to its local port never leaves the computer.
+
+### How the page reaches the engine
+
+| | iPhone | Android |
+| --- | --- | --- |
+| The page's own files, images and video | `WKURLSchemeHandler` | `shouldInterceptRequest` |
+| API calls and events | The bridge | The bridge |
+
+API calls use the bridge because Android doesn't hand over the body of a `POST` that it intercepts. The
+page says what it wants, never which keys or device IDs to use.
+
+### The saved web UI
+
+- The engine lists the files of its web UI, each with its size and SHA-256. The app checks every file
+  against that list, and again each time it reads one from the saved copy.
+- The first time, the app fetches what the page asks for, about 0.5 MB, and the rest afterwards. A new
+  version replaces the saved one only once it is complete.
+- **The web UI from one machine can reach only that machine.** Otherwise a machine that has been broken
+  into could use the phone to control all the others. Showing several machines in one list therefore needs
+  a web UI that tippi signed. A copy that someone built themselves stays with its own machine.
 
 ## Push
 
@@ -101,4 +155,7 @@ Answer these here before writing the code they affect.
 - **Direct links with no page open.** WebRTC is in the web view, so a push would go through the relay.
 - **How much an iPhone can do when a push arrives.** Fetching, decrypting and showing the news has to
   fit the little time and memory iOS gives it. Try this early.
-- **How the saved web UI is checked** before the app runs it.
+- **How tippi signs the web UI,** and what keeps an old, signed version with a known hole from being used.
+  Needed before chats from several machines are shown in one list.
+- **Which address the page has on an iPhone.** Some browser features work only on pages the system calls
+  secure, and it may not count an app's own scheme as one. Try this first.
