@@ -12,7 +12,7 @@ sealed interface PairingCode {
 
 /** What a QR code holds. [host] is the device showing the code. */
 class ScannedCode private constructor(
-    val relay: String, val host: DeviceID, val secret: ByteArray,
+    val relay: RelayAddress, val host: DeviceID, val secret: ByteArray,
 ) : PairingCode {
     /** The ID the relay knows this code by. */
     val invite get() = Primitives.derive("tippi v1 invite id", secret).base64URL
@@ -26,7 +26,7 @@ class ScannedCode private constructor(
             val values = text.removePrefix(PREFIX).substringBefore('#').split('&').reversed()
                 .associate { it.substringBefore('=') to it.substringAfter('=', "") }
             if (values["v"] != "1") return null
-            val relay = values["relay"]?.let(::decode)?.takeIf { RelayAddress.parse(it) != null }
+            val relay = values["relay"]?.let(::decode)?.let(RelayAddress::parse)
             val host = values["host"]?.let(DeviceID::parse)
             val secret = values["secret"]?.fromBase64URL()?.takeIf { it.size == 32 }
             if (relay == null || host == null || secret == null) return null

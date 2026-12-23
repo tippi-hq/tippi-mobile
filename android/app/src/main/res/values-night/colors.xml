@@ -2,4 +2,10 @@
     <color name="panel">#1E1E21</color>
     <color name="strong">#E4E4E7</color>
     <color name="body_text">#B8B8BF</color>
+    <color name="raised">#252529</color>
+    <color name="line">#2A2A30</color>
+    <color name="field_line">#34343A</color>
+    <color name="faint">#9A9AA3</color>
+    <color name="on_strong">#1E1E21</color>
+    <color name="danger">#F2A0A0</color>
 </resources>
