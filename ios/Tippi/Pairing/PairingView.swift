@@ -7,6 +7,7 @@ struct PairingView: View {
   /// Why the last thing typed or scanned wasn't even a code.
   @State private var notACode: String?
   @State private var lastScanned: String?
+  @State private var failedAt: ContinuousClock.Instant?
   @ScaledMetric private var fieldHeight = 48.0
 
   var body: some View {
@@ -62,8 +63,11 @@ struct PairingView: View {
     }
     .scrollDismissesKeyboard(.interactively)
     .background(.panel)
-    // What happens with a real code is newer.
-    .onChange(of: phone.pairing) { if phone.pairing != .idle { notACode = nil } }
+    .onChange(of: phone.pairing) {
+      // What happens with a real code is newer.
+      if phone.pairing != .idle { notACode = nil }
+      if case .failed = phone.pairing { failedAt = .now } else { failedAt = nil }
+    }
     .onChange(of: problem) {
       if let problem { AccessibilityNotification.Announcement(problem).post() }
     }
@@ -112,7 +116,7 @@ struct PairingView: View {
 
   private func scanned(_ text: String) {
     // The camera often still sees the code that just failed. Asking again would hide the reason.
-    if text == lastScanned, case .failed = phone.pairing { return }
+    if text == lastScanned, let failedAt, .now - failedAt < .seconds(5) { return }
     lastScanned = text
     guard let code = ScannedCode(text) else {
       notACode = "That QR code isn't from tippi."
