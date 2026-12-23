@@ -29,7 +29,7 @@ android {
 
 kotlin.compilerOptions.allWarningsAsErrors = true
 
-// Every build uses exactly the versions in the lockfile.
+// What goes into the app comes in exactly the versions in the lockfile.
 dependencyLocking.lockAllConfigurations()
 
 dependencies {
