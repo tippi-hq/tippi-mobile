@@ -10,10 +10,15 @@ final class FakeRelay: Socket {
   private let answer: Answer
   private var waiting: [String] = []
   private var reader: CheckedContinuation<String, any Error>?
-  private var isClosed = false
+  private(set) var isClosed = false
 
-  init(_ answer: @escaping Answer) {
+  /// One that `isSilent` lets nobody in until it is told to.
+  init(isSilent: Bool = false, _ answer: @escaping Answer) {
     self.answer = answer
+    if !isSilent { letIn() }
+  }
+
+  func letIn() {
     var challenge = RelayFrame(type: "challenge")
     challenge.nonce = Bytes(repeating: 1, count: 32).base64URL
     tell(challenge)
@@ -34,6 +39,14 @@ final class FakeRelay: Socket {
     reply.id = frame.id
     change(&reply)
     tell(reply)
+  }
+
+  /// Hands the phone something another device sent.
+  func pass(_ envelope: Envelope, from peer: DeviceID) {
+    var message = RelayFrame(type: "message")
+    message.from = peer.text
+    message.payload = envelope.bytes.base64URL
+    tell(message)
   }
 
   func count(_ type: String) -> Int { frames.count { $0.type == type } }

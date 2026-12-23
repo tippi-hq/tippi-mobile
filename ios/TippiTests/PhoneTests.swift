@@ -4,148 +4,244 @@ import Testing
 @testable import Tippi
 
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(1))) final class PhoneTests {
-  private let keychain = Keychain(name: "phone tests")
-  private let installed = URL.temporaryDirectory.appending(path: UUID().uuidString)
-  private let machines: Machines
-  private var relays: [FakeRelay] = []
-  private var hosts: [String] = []
-  private var answer: FakeRelay.Answer = { frame, relay in relay.reply("ok", to: frame) }
+@Suite(.timeLimit(.minutes(1))) struct PhonePairingTests {
+  private let bench: PhoneBench
+  private let mac = FakeMachine()
+  private var phone: Phone { bench.phone }
+  private var machines: Machines { bench.machines }
 
   init() throws {
-    try keychain.delete()
-    machines = try Machines(keychain, installed: installed)
+    bench = try PhoneBench()
+    bench.serve(mac)
+    bench.phone.isOnScreen = true
   }
 
-  deinit {
-    try? keychain.delete()
-    try? FileManager.default.removeItem(at: installed)
+  @Test func aScannedCodePairs() async throws {
+    try await bench.pair(mac)
+    #expect(phone.pairing == .idle)
+    #expect(machines.all.map(\.id) == [mac.id])
+    #expect(machines.secret(for: mac.id) == mac.pairSecret)
+    let relay = try bench.address()
+    #expect(machines.relay == relay)
+    await bench.until { mac.received == [.name("iPhone")] }
+    #expect(bench.relays.count == 1)
   }
 
-  private lazy var phone = {
-    let phone = Phone(machines, name: "iPhone") { [weak self] address, _ in
-      // Its phone may still try to connect once the test is over.
-      guard let self else { return FakeRelay { _, _ in } }
-      let relay = FakeRelay(answer)
-      relays.append(relay)
-      hosts.append(address.host)
-      return relay
-    }
-    phone.isOnScreen = true
-    return phone
-  }()
-
-  private func code(relay: String = "relay.example.com") throws -> ScannedCode {
-    let secret = Primitives.random(32).base64URL
-    return try #require(
-      ScannedCode(
-        "tippi://pair?v=1&relay=wss%3A%2F%2F\(relay)&host=\(FakeRelay.stranger.text)&secret=\(secret)"))
-  }
-
-  private func pairAlready() throws {
-    try machines.use(#require(URL(string: "wss://relay.example.com")))
-    try machines.save([1], for: FakeRelay.stranger)
-  }
-
-  private func until(_ condition: () -> Bool) async {
-    while !condition() { try? await Task.sleep(for: .milliseconds(5)) }
-  }
-
-  private func refuse(_ type: String, as code: String) {
-    answer = { frame, relay in
-      if frame.type == type {
-        relay.reply("error", to: frame) { $0.code = code }
-      } else {
-        relay.reply("ok", to: frame)
-      }
-    }
+  @Test func aPairingTheRelayDoesNotConfirmIsUndone() async throws {
+    bench.refuse("confirm", as: "not_paired")
+    try await bench.pair(mac)
+    #expect(phone.pairing == .failed(.notPaired))
+    #expect(machines.all.isEmpty)
+    #expect(!mac.isPaired)
   }
 
   @Test func aLinkDoesNothingUntilTheUserAgrees() async throws {
-    let code = try code()
+    let code = try #require(mac.code())
     phone.ask(code)
     #expect(phone.pairing == .asking(code))
     await phone.answer(false)
     #expect(phone.pairing == .idle)
     // An answer to nothing is nothing.
     await phone.answer(true)
-    #expect(relays.isEmpty)
+    #expect(bench.relays.isEmpty)
   }
 
-  @Test func aSecondLinkCannotReplaceTheOneOnScreen() async throws {
-    let first = try code()
+  @Test func aSecondLinkCannotReplaceTheOneOnScreen() throws {
+    let first = try #require(mac.code())
     phone.ask(first)
-    phone.ask(try code(relay: "evil.example.com"))
+    phone.ask(try #require(FakeMachine().code(relay: "evil.example.com")))
     #expect(phone.pairing == .asking(first))
   }
 
   @Test func aCodeForAnotherRelayIsRefused() async throws {
-    try pairAlready()
-    phone.ask(try code(relay: "other.example.com"))
-    await phone.answer(true)
+    try await bench.pair(mac)
+    try await bench.pair(FakeMachine(), relay: "other.example.com")
     #expect(phone.pairing == .failed(.differentRelay))
-    #expect(!hosts.contains("other.example.com"))
+    #expect(!bench.hosts.contains("other.example.com"))
   }
 
   @Test func aFailedFirstPairingDoesNotTieThePhoneToThatRelay() async throws {
-    refuse("join", as: "invite_invalid")
-    phone.ask(try code())
-    await phone.answer(true)
+    bench.refuse("join", as: "invite_invalid")
+    try await bench.pair(mac)
     #expect(phone.pairing == .failed(.codeUnknown))
-    phone.ask(try code(relay: "other.example.com"))
-    await phone.answer(true)
+    try await bench.pair(mac, relay: "other.example.com")
     #expect(phone.pairing == .failed(.codeUnknown))
-    #expect(hosts == ["relay.example.com", "other.example.com"])
+    #expect(bench.hosts == ["relay.example.com", "other.example.com"])
   }
 
   @Test func theFirstTypedCodeUsesTippisRelay() async throws {
-    refuse("find", as: "invite_invalid")
+    bench.refuse("find", as: "invite_invalid")
     await phone.pair(with: try #require(PairingCode("ABCD-EFGH")))
     #expect(phone.pairing == .failed(.codeUnknown))
-    #expect(hosts == ["relay.tippi.dev"])
+    #expect(bench.hosts == ["relay.tippi.dev"])
   }
 
   @Test func aNewConnectionFollowsTooManyTries() async throws {
-    try pairAlready()
-    refuse("find", as: "too_many_finds")
+    try await bench.pair(mac)
+    bench.refuse("find", as: "too_many_finds")
     await phone.pair(with: try #require(PairingCode("ABCD-EFGJ")))
     #expect(phone.pairing == .failed(.tooManyFinds))
-    await until { self.relays.count == 2 }
+    await bench.until { bench.relays.count == 2 }
   }
+}
 
-  @Test func unpairingOfflineReachesTheRelayLater() async throws {
-    try pairAlready()
-    phone.isOnScreen = false
-    try await phone.unpair(try #require(machines.all.first))
-    #expect(machines.all.isEmpty)
-    #expect(machines.leaving == [FakeRelay.stranger])
-    phone.isOnScreen = true
-    await until { self.machines.leaving.isEmpty }
-    #expect(relays.first?.count("unpair") == 1)
-  }
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct PhoneConnectionTests {
+  private let bench: PhoneBench
+  private let mac = FakeMachine()
+  private var phone: Phone { bench.phone }
+  private var machines: Machines { bench.machines }
 
-  @Test func aMachineThatUnpairedThisPhoneIsDropped() async throws {
-    try pairAlready()
-    refuse("send", as: "not_paired")
-    _ = phone
-    await until { self.machines.all.isEmpty }
+  init() throws { bench = try PhoneBench() }
+
+  private func save(_ machine: DeviceID, relay: String = "relay.example.com") throws {
+    try machines.save([1], for: machine, through: bench.address(relay))
   }
 
   @Test func theLinkClosesOffScreenAndComesBack() async throws {
-    try pairAlready()
-    _ = phone
-    await until { self.relays.first?.count("send") ?? 0 > 0 }
-    phone.isOnScreen = false
+    try save(mac.id)
     phone.isOnScreen = true
-    await until { self.relays.count == 2 && self.relays[1].count("send") > 0 }
+    await bench.until { bench.relays.first?.relay.count("send") ?? 0 > 0 }
+    phone.isOnScreen = false
+    #expect(bench.relays[0].relay.isClosed)
+    phone.isOnScreen = true
+    await bench.until { bench.relays.count == 2 && bench.relays[1].relay.count("send") > 0 }
   }
 
-  @Test func aRelayThatKeepsHangingUpIsNotAskedAgainAtOnce() async throws {
-    try pairAlready()
-    answer = { _, relay in relay.close() }
-    _ = phone
+  @Test func aMachineThatUnpairedThisPhoneIsDropped() async throws {
+    try save(mac.id)
+    bench.refuse("send", as: "not_paired")
+    phone.isOnScreen = true
+    await bench.until { machines.all.isEmpty }
+  }
+
+  @Test func unpairingOfflineReachesTheRelayLater() async throws {
+    try save(mac.id)
+    try phone.unpair(try #require(machines.all.first))
+    #expect(machines.all.isEmpty)
+    #expect(machines.leaving == [mac.id])
+    phone.isOnScreen = true
+    await bench.until { machines.leaving.isEmpty }
+    #expect(bench.relays.first?.relay.count("unpair") == 1)
+    // Nobody is left to stay connected for.
+    await bench.until { bench.relays[0].relay.isClosed }
+  }
+
+  @Test(arguments: ["send", "unpair"])
+  func aRelayThatKeepsHangingUpIsNotAskedAgainAtOnce(type: String) async throws {
+    try save(mac.id)
+    if type == "unpair" { try machines.leave(mac.id) }
+    bench.answer = { _, relay in relay.close() }
+    phone.isOnScreen = true
     try await Task.sleep(for: .milliseconds(500))
-    #expect(relays.count == 1)
-    await until { self.relays.count == 2 }
+    #expect(bench.relays.count == 1)
+    await bench.until { bench.relays.count == 2 }
+  }
+
+  @Test func aDeadOldRelayDoesNotHoldUpAPairing() async throws {
+    try save(FakeRelay.stranger, relay: "old.example.com")
+    try machines.leave(FakeRelay.stranger)
+    bench.serve(mac)
+    bench.silentHosts = ["old.example.com"]
+    phone.isOnScreen = true
+    await bench.until { bench.hosts == ["old.example.com"] }
+    let start = ContinuousClock.now
+    try await bench.pair(mac, relay: "new.example.com")
+    #expect(ContinuousClock.now - start < .seconds(5))
+    #expect(machines.all.map(\.id) == [mac.id])
+    // Only the old relay knew the machine that left.
+    #expect(bench.relays[1].relay.count("unpair") == 0)
+  }
+
+  @Test func leavingNeverEndsANewPairing() async throws {
+    try save(mac.id)
+    try machines.leave(mac.id)
+    bench.serve(mac)
+    bench.silentHosts = ["relay.example.com"]
+    phone.isOnScreen = true
+    await bench.until { bench.relays.count == 1 }
+    let pairing = Task { try await bench.pair(mac) }
+    await bench.until { phone.pairing == .underway }
+    bench.relays[0].relay.letIn()
+    try await pairing.value
+    await bench.until { !mac.received.isEmpty }
+    #expect(phone.pairing == .idle)
+    #expect(machines.all.map(\.id) == [mac.id])
+    #expect(mac.isPaired)
+    #expect(bench.relays[0].relay.count("unpair") == 0)
+  }
+
+  @Test func aSlowLeavingNeverEndsANewPairing() async throws {
+    for machine in [FakeRelay.stranger, mac.id] {
+      try save(machine)
+      try machines.leave(machine)
+    }
+    bench.serve(mac)
+    let usual = bench.answer
+    var held: RelayFrame?
+    bench.answer = { frame, relay in
+      if frame.peer == FakeRelay.stranger.text { held = frame } else { usual(frame, relay) }
+    }
+    phone.isOnScreen = true
+    await bench.until { held != nil }
+    try await bench.pair(mac)
+    bench.relays[0].relay.reply("ok", to: try #require(held))
+    await bench.until { !machines.leaving.contains(FakeRelay.stranger) }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(machines.all.map(\.id) == [mac.id])
+    #expect(mac.isPaired)
+  }
+
+  @Test func aConnectionMadeForPairingServesEveryMachine() async throws {
+    try save(FakeRelay.stranger)
+    bench.serve(mac)
+    let usual = bench.answer
+    var greeted = 0
+    bench.answer = { frame, relay in
+      guard frame.to == FakeRelay.stranger.text else { return usual(frame, relay) }
+      greeted += 1
+      relay.reply("ok", to: frame)
+    }
+    bench.silentHosts = ["relay.example.com"]
+    phone.isOnScreen = true
+    await bench.until { bench.relays.count == 1 }
+    let pairing = Task { try await bench.pair(mac) }
+    await bench.until { phone.pairing == .underway }
+    bench.relays[0].relay.letIn()
+    try await pairing.value
+    await bench.until { greeted > 0 && !mac.received.isEmpty }
+    #expect(bench.relays.count == 1)
+  }
+
+  @Test func onlyOneConnectionIsEverOpen() async throws {
+    try save(FakeRelay.stranger, relay: "old.example.com")
+    try machines.leave(FakeRelay.stranger)
+    bench.serve(mac)
+    bench.silentHosts = ["old.example.com", "new.example.com"]
+    phone.isOnScreen = true
+    await bench.until { bench.relays.count == 1 }
+    bench.relays[0].relay.close()
+    let pairing = Task { try await bench.pair(mac, relay: "new.example.com") }
+    await bench.until { bench.hosts.last == "new.example.com" }
+    // Longer than the wait before the old relay would be tried again.
+    try await Task.sleep(for: .milliseconds(2500))
+    #expect(bench.hosts == ["old.example.com", "new.example.com"])
+    bench.relays[1].relay.letIn()
+    try await pairing.value
+    #expect(machines.all.map(\.id) == [mac.id])
+    phone.isOnScreen = false
+    #expect(bench.relays.map(\.relay.isClosed) == [true, true])
+  }
+
+  @Test func theLastMachineCanBePairedAnewAfterAFailure() async throws {
+    try save(mac.id)
+    bench.refuse("send", as: "offline")
+    phone.isOnScreen = true
+    try await bench.pair(mac)
+    #expect(phone.pairing == .failed(.offline))
+    bench.serve(mac)
+    try await bench.pair(mac)
+    #expect(phone.pairing == .idle)
+    #expect(machines.secret(for: mac.id) == mac.pairSecret)
   }
 }

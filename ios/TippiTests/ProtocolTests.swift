@@ -156,6 +156,8 @@ import Testing
       #expect(code.invite == vectors.inviteId)
     }
     for text in vectors.notCodes { #expect(PairingCode(text) == nil, "\(text)") }
+    // Swift takes the sign for kelvin to be equal to K.
+    #expect(TypedCode("\u{212A}" + "7QM-4XTP") == nil)
   }
 
   @Test func exchangeMatches() throws {

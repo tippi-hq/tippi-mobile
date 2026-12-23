@@ -1,0 +1,68 @@
+import Foundation
+
+@testable import Tippi
+
+/// A machine that shows a code and really pairs, with the relay's part of it included.
+@MainActor
+final class FakeMachine {
+  let identity = Identity()!  // A fresh random seed always makes a key pair.
+  private(set) var isPaired = false
+  /// Messages it has decrypted.
+  private(set) var received: [Message?] = []
+  /// The secret for connecting again, once paired.
+  private(set) var pairSecret: Bytes?
+  private let codeSecret = Primitives.random(32)
+  private var responder: Responder?
+  private var session: Session?
+
+  var id: DeviceID { identity.deviceID }
+
+  func code(relay: String = "relay.example.com") -> ScannedCode? {
+    ScannedCode(
+      "tippi://pair?v=1&relay=wss%3A%2F%2F\(relay)&host=\(id.text)&secret=\(codeSecret.base64URL)")
+  }
+
+  /// Answers a frame that the phone sent to the relay.
+  func answer(_ frame: RelayFrame, over relay: FakeRelay, to phone: DeviceID) {
+    switch frame.type {
+    case "join":
+      isPaired = true
+    case "unpair" where frame.peer == id.text:
+      isPaired = false
+    case "send":
+      guard isPaired, frame.to == id.text,
+        let envelope = frame.payload.flatMap(Bytes.init(base64URL:)).flatMap(Envelope.init)
+      else { return relay.reply("error", to: frame) { $0.code = "not_paired" } }
+      relay.reply("ok", to: frame)
+      if let answer = answer(envelope, from: phone) { relay.pass(answer, from: id) }
+      return
+    default:
+      break
+    }
+    relay.reply("ok", to: frame)
+  }
+
+  private func answer(_ envelope: Envelope, from phone: DeviceID) -> Envelope? {
+    switch envelope.kind {
+    case .hello:
+      guard let purpose = Purpose(hello: envelope),
+        let secret = purpose == .pairing ? codeSecret : pairSecret
+      else { return nil }
+      responder = Responder(
+        .init(identity: identity, peer: phone, purpose: purpose, sharedSecret: secret),
+        hello: envelope)
+      return responder?.reply
+    case .finish:
+      guard let (established, welcome) = try? responder?.complete(envelope) else { return nil }
+      (session, pairSecret) = (established.session, established.pairSecret)
+      return welcome
+    case .record:
+      guard let record = session?.open(envelope).flatMap(Record.init), record.type == .message
+      else { return nil }
+      received.append(Message(record.content))
+      return try? session?.seal(.record, Record(.receipt, messageID: record.messageID).bytes)
+    default:
+      return nil
+    }
+  }
+}

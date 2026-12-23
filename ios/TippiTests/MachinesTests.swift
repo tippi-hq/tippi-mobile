@@ -8,6 +8,7 @@ import Testing
   private let keychain = Keychain(name: "tests")
   private let installed = URL.temporaryDirectory.appending(path: UUID().uuidString)
   private let machine = Identity()!.deviceID  // A fresh random seed always makes a key pair.
+  private let relay = RelayAddress(URL(string: "wss://relay.example.com")!)!  // Both are valid.
 
   init() throws { try keychain.delete() }
 
@@ -20,31 +21,59 @@ import Testing
 
   @Test func everythingIsThereAfterARestart() throws {
     let before = try open()
-    try before.save([1, 2, 3], for: machine)
+    try before.save([1, 2, 3], for: machine, through: relay)
     try before.rename(machine, to: "Mac")
-    try before.setLeaving(FakeRelay.stranger, true)
+    try before.leave(FakeRelay.stranger)
     let after = try open()
     #expect(after.identity.deviceID == before.identity.deviceID)
     #expect(after.all == before.all)
     #expect(after.all.first?.name == "Mac")
     #expect(after.secret(for: machine) == [1, 2, 3])
     #expect(after.leaving == [FakeRelay.stranger])
+    #expect(after.relay == relay)
   }
 
-  @Test func pairingAgainKeepsTheNameAndEndsTheLeaving() throws {
+  @Test func pairingAgainKeepsTheName() throws {
     let machines = try open()
-    try machines.save([1], for: machine)
+    try machines.save([1], for: machine, through: relay)
     try machines.rename(machine, to: "Mac")
-    try machines.setLeaving(machine, true)
-    try machines.save([2], for: machine)
+    try machines.save([2], for: machine, through: relay)
     #expect(machines.all.map(\.name) == ["Mac"])
     #expect(machines.secret(for: machine) == [2])
+  }
+
+  @Test func pairingAgainEndsTheLeaving() throws {
+    let machines = try open()
+    try machines.save([1], for: machine, through: relay)
+    try machines.leave(machine)
+    #expect(machines.all.isEmpty)
+    #expect(machines.leaving == [machine])
+    try machines.save([2], for: machine, through: relay)
     #expect(machines.leaving.isEmpty)
+  }
+
+  @Test func anotherRelayNeverHearsWhoLeft() throws {
+    let machines = try open()
+    try machines.save([1], for: machine, through: relay)
+    try machines.leave(machine)
+    let other = try #require(URL(string: "wss://other.example.com").flatMap(RelayAddress.init))
+    try machines.save([2], for: FakeRelay.stranger, through: other)
+    #expect(machines.leaving.isEmpty)
+    #expect(machines.relay == other)
+  }
+
+  @Test func strangersCauseNoWriting() throws {
+    let machines = try open()
+    try keychain.delete()
+    try machines.delete(machine)
+    try machines.setLeft(machine)
+    try machines.rename(machine, to: "Mac")
+    #expect(try keychain.read() == nil)
   }
 
   @Test func deletingTheAppDeletesItsKeys() throws {
     let before = try open()
-    try before.save([1], for: machine)
+    try before.save([1], for: machine, through: relay)
     try FileManager.default.removeItem(at: installed)
     let after = try open()
     #expect(after.all.isEmpty)
@@ -85,6 +114,9 @@ import Testing
     #expect(name(#"{"type":"name","name":" a\n\u202eb\u0000 "}"#) == .name("ab"))
     let long = String(repeating: "x", count: 5000)
     #expect(name(#"{"type":"name","name":"\#(long)"}"#) == .name(String(long.prefix(64))))
+    // One letter, as far as Swift is concerned.
+    let tall = "a" + String(repeating: "\u{301}", count: 5000)
+    #expect(name(#"{"type":"name","name":"\#(tall)"}"#) == .name("a" + String(repeating: "\u{301}", count: 63)))
   }
 
   @Test(arguments: [

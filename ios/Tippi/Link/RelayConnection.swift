@@ -27,6 +27,8 @@ final class RelayConnection {
   /// all at once.
   private static let pace = (burst: 100.0, perSecond: 40.0)
   private static let answerLimit = Duration.seconds(15)
+  /// More than an honest relay ever causes. Each stray message is answered, so it could fill the memory.
+  private static let queueLimit = 1000
   private static let pingInterval = Duration.seconds(30)
 
   private let socket: any Socket
@@ -89,6 +91,7 @@ final class RelayConnection {
     guard !isClosed, let text = try? RelayFrame(request, id: id).encoded() else {
       return completion(.failure(.closed))
     }
+    guard queue.count < Self.queueLimit else { return completion(.failure(.busy)) }
     waiting[id] = Pending { [weak self] result in
       self?.waiting[id] = nil
       completion(result)
@@ -145,7 +148,7 @@ final class RelayConnection {
       waiting[id]?.end(.success(host))
     case "error":
       guard let id = frame.id, let code = frame.code else { return false }
-      waiting[id]?.end(.failure(LinkError(rawValue: code) ?? .refused))
+      waiting[id]?.end(.failure(LinkError(relayCode: code)))
     case "message":
       guard let from = frame.from.flatMap(DeviceID.init),
         let payload = frame.payload.flatMap(Bytes.init(base64URL:))

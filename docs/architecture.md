@@ -54,7 +54,8 @@ encrypted link to each, and show tippi's web UI. Agents never run on the phone.
   `relay.tippi.dev`.
 - **A code that the user didn't type is never used without asking,** whether it came from a link or the
   camera.
-- **Deleting the app deletes its keys.** The iPhone's Keychain would keep them otherwise.
+- **Deleting the app ends its pairings on this phone.** The iPhone's Keychain keeps the keys of a deleted
+  app, and iOS doesn't tell an app that it goes. So the next install deletes them before anything else.
 
 | Job | iPhone | Android |
 | --- | --- | --- |

@@ -16,8 +16,8 @@ struct Machine: Codable, Equatable, Identifiable {
 final class Machines: PeerSecrets {
   private struct Saved: Codable {
     var seed: Bytes
-    /// The relay that all machines use. A phone uses only one.
-    var relay: URL?
+    /// The relay that all machines use, the ones leaving too. A phone uses only one.
+    var relay: RelayAddress?
     var all: [Machine] = []
     /// Unpaired here, but the relay hasn't heard yet.
     var leaving: [DeviceID] = []
@@ -28,7 +28,7 @@ final class Machines: PeerSecrets {
   private var saved: Saved
 
   var all: [Machine] { saved.all }
-  var relay: URL? { saved.relay }
+  var relay: RelayAddress? { saved.relay }
   var leaving: [DeviceID] { saved.leaving }
 
   /// `installed` is a file that exists while the app is installed. The Keychain outlives the app, but
@@ -58,8 +58,11 @@ final class Machines: PeerSecrets {
     saved.all.first { $0.id == machine }?.secret
   }
 
-  func save(_ secret: Bytes, for machine: DeviceID) throws {
+  func save(_ secret: Bytes, for machine: DeviceID, through relay: RelayAddress) throws {
     try change {
+      // Nothing connects to the old relay any more, so nobody there can be told.
+      if $0.relay != relay { $0.leaving = [] }
+      $0.relay = relay
       $0.leaving.removeAll { $0 == machine }
       if let index = $0.all.firstIndex(where: { $0.id == machine }) {
         $0.all[index].secret = secret
@@ -70,6 +73,7 @@ final class Machines: PeerSecrets {
   }
 
   func delete(_ machine: DeviceID) throws {
+    guard secret(for: machine) != nil else { return }
     try change { $0.all.removeAll { $0.id == machine } }
   }
 
@@ -80,16 +84,18 @@ final class Machines: PeerSecrets {
     try change { $0.all[index].name = name }
   }
 
-  func use(_ relay: URL) throws {
-    try change { $0.relay = relay }
+  /// Unpairs a machine here. The relay still has to hear about it.
+  func leave(_ machine: DeviceID) throws {
+    try change {
+      $0.all.removeAll { $0.id == machine }
+      if !$0.leaving.contains(machine) { $0.leaving.append(machine) }
+    }
   }
 
-  /// Notes that the relay still has to hear about an unpairing, or that it has.
-  func setLeaving(_ machine: DeviceID, _ isLeaving: Bool) throws {
-    guard saved.leaving.contains(machine) != isLeaving else { return }
-    try change {
-      if isLeaving { $0.leaving.append(machine) } else { $0.leaving.removeAll { $0 == machine } }
-    }
+  /// Notes that the relay has heard about an unpairing.
+  func setLeft(_ machine: DeviceID) throws {
+    guard saved.leaving.contains(machine) else { return }
+    try change { $0.leaving.removeAll { $0 == machine } }
   }
 
   private func change(_ edit: (inout Saved) -> Void) throws {

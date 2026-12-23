@@ -14,6 +14,8 @@ struct MachinesView: View {
           Text(machine.shownName).foregroundStyle(.strong)
           Spacer()
           Button("Unpair") { unpairing = machine }
+            // Otherwise a tap anywhere in the row counts.
+            .buttonStyle(.borderless)
             .foregroundStyle(.danger)
             .accessibilityLabel("Unpair \(machine.shownName)")
         }
@@ -41,9 +43,7 @@ struct MachinesView: View {
 
   private func unpair(_ machine: Machine) {
     unpairing = nil
-    Task {
-      do { try await phone.unpair(machine) } catch { couldNotSave = true }
-    }
+    do { try phone.unpair(machine) } catch { couldNotSave = true }
   }
 }
 
