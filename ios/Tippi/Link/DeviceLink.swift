@@ -3,7 +3,7 @@
 protocol PeerSecrets: AnyObject {
   func secret(for peer: DeviceID) -> Bytes?
   func save(_ secret: Bytes, for peer: DeviceID) throws
-  func delete(_ peer: DeviceID)
+  func delete(_ peer: DeviceID) throws
 }
 
 /// This phone's connection, through one relay, to all the devices it is paired with there.
@@ -24,7 +24,7 @@ final class DeviceLink {
   private static let answerLimit = Duration.seconds(15)
 
   private let identity: Identity
-  private let relay: RelayAddress
+  let relay: RelayAddress
   private let secrets: any PeerSecrets
   private let handlers: Handlers
   private var connection: RelayConnection?
@@ -91,9 +91,12 @@ final class DeviceLink {
   /// Ends a pairing, on both devices.
   func unpair(_ peer: DeviceID) async throws {
     // Forgotten here first, so the pairing is over even if the relay can't be reached.
-    forget(peer)
+    let forgotten = Result { try forget(peer) }
     _ = try await request(.unpair(peer))
+    try forgotten.get()
   }
+
+  var isOpen: Bool { connection?.isClosed == false }
 
   func close() { connection?.close() }
 
@@ -140,7 +143,8 @@ final class DeviceLink {
   private func on(_ event: RelayConnection.Event) {
     switch event {
     case .unpaired(let peer):
-      forget(peer)
+      // If the secret can't be deleted it is useless anyway: the relay carries nothing for it any more.
+      try? forget(peer)
       handlers.onUnpaired(peer)
     case .message(let peer, let payload):
       guard let envelope = Envelope(payload) else { return }
@@ -184,11 +188,11 @@ final class DeviceLink {
     return try await result { connection.request(request, $0) }
   }
 
-  private func forget(_ peer: DeviceID) {
+  private func forget(_ peer: DeviceID) throws {
     pairing[peer] = nil
-    secrets.delete(peer)
     exchanges[peer]?.answer.end(.failure(.notPaired))
     links.removeValue(forKey: peer)?.dispose(.notPaired)
+    try secrets.delete(peer)
   }
 
   private func onConnectionClosed() {
