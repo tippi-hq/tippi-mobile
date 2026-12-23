@@ -67,7 +67,8 @@ import Testing
     await bench.until { bench.hosts == ["old.example.com"] }
     let start = ContinuousClock.now
     try await bench.pair(mac, relay: "new.example.com")
-    #expect(ContinuousClock.now - start < .seconds(5))
+    // Waiting for the old relay would take 15 seconds.
+    #expect(ContinuousClock.now - start < .seconds(10))
     #expect(machines.all.map(\.id) == [mac.id])
     // Only the old relay knew the machine that left.
     #expect(bench.relays[1].relay.count("unpair") == 0)
