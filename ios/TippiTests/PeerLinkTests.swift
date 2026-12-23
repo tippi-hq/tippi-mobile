@@ -34,7 +34,9 @@ private final class LinkedPair {
       side.identity, to: other.identity.deviceID,
       .init(
         secret: { _ in side.secret },
-        transmit: { [unowned self] envelope, completion in
+        transmit: { [weak self] envelope, completion in
+          // The devices may still have something to say once the test is over.
+          guard let self else { return completion(.failure(.closed)) }
           let passedOn = interfere(envelope, side === a)
           // Later, as over a real network.
           Task {
@@ -130,12 +132,12 @@ private func changed(_ envelope: Envelope) -> Envelope {
         paired: { _ in }, received: { finish = $1 }))
     var heard = false
     pair.a.link.send([1]) { _ in heard = true }
+    while finish == nil { await Task.yield() }
     await settle()
     #expect(!heard)
     let done = try #require(finish)
     done()
-    await settle()
-    #expect(heard)
+    while !heard { await Task.yield() }
   }
 
   @Test func aNewSessionIsAgreedAfterAnHour() throws {
