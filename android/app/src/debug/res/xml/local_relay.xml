@@ -1,6 +1,6 @@
 <!-- For testing with a relay on this computer. The app itself refuses unencrypted relays anywhere else. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
-        <domain>localhost</domain>
+        <domain includeSubdomains="false">localhost</domain>
     </domain-config>
 </network-security-config>

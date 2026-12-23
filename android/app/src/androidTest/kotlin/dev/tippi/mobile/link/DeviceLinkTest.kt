@@ -1,12 +1,10 @@
 package dev.tippi.mobile.link
 
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,7 +32,7 @@ class DeviceLinkTest {
     private val secrets = Secrets()
 
     private suspend fun connect(
-        scope: CoroutineScope, relay: FakeRelay, onClosed: () -> Unit = {},
+        scope: CoroutineScope, relay: Socket, onClosed: () -> Unit = {},
     ): DeviceLink {
         val address = requireNotNull(RelayAddress.parse("wss://relay.example.com"))
         val handlers = object : DeviceLink.Handlers {
@@ -219,13 +217,21 @@ class DeviceLinkTest {
     @Test
     fun aRelayThatNeverStopsDoesNotFreezeTheScreen() = onMain { scope ->
         val relay = FakeRelay { _, _ -> }
-        connect(scope, relay)
-        var turns = 0
-        scope.launch { repeat(100) { yield(); turns += 1 } }
-        // It always has another message waiting.
-        val stop = now() + 300.milliseconds
-        repeat(20_000) { relay.tell(RelayFrame("joined", "guest" to "x")) }
-        until { turns == 100 }
-        assertTrue(now() < stop + 5.seconds)
+        var received = 0
+        val endless = object : Socket by relay {
+            // Never waits after the two messages of signing in, because there is always another one.
+            override suspend fun receive(): String? {
+                received += 1
+                return when {
+                    received <= 2 -> relay.receive()
+                    received < 100_000 -> """{"type":"joined"}"""
+                    else -> null
+                }
+            }
+        }
+        connect(scope, endless)
+        // Another turn on the main thread, such as drawing the screen, comes long before the end.
+        scope.launch {}.join()
+        assertTrue("$received", received < 1000)
     }
 }
