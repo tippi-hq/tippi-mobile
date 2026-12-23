@@ -24,6 +24,7 @@ class MachinesTest {
     @After
     fun delete() {
         file.delete()
+        folder.resolve("${file.name}.bak").delete()
     }
 
     private fun open() = Machines(LockedFile(file))
@@ -97,6 +98,14 @@ class MachinesTest {
     }
 
     @Test
+    fun aWriteThatWasCutOffLosesNothing() {
+        val before = open()
+        // Older Android versions move the good file here before they write the new one.
+        assertTrue(file.renameTo(folder.resolve("${file.name}.bak")))
+        assertEquals(before.identity.deviceID, open().identity.deviceID)
+    }
+
+    @Test
     fun nothingIsReadableOnTheDisk() {
         val machines = open()
         machines.save(byteArrayOf(1), machine, relay)
@@ -126,6 +135,7 @@ class MessageTest {
     fun anythingElseIsNoMessage() {
         val others = listOf(
             "", "[]", """{"type":"name"}""", """{"type":"name","name":" "}""",
+            """{"type":"name","name":"\uZZZZ"}""", """{"type":"error","id":-1,"cod":"x"}/}""",
             """{"type":"name","name":{}}""", """{"type":"new","name":"x"}""", "[".repeat(100_000))
         for (json in others) assertNull(json.take(50), name(json))
     }

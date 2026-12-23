@@ -30,11 +30,13 @@ import dev.tippi.mobile.pairing.PairingQuestion
 import dev.tippi.mobile.pairing.PairingView
 
 class MainActivity : ComponentActivity() {
-    private val phone get() = (application as? TippiApp)?.phone
+    private val app get() = application as? TippiApp
+    private val phone get() = app?.phone
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        app?.openPhone()
         // Android hands over the same link again after a rotation, and when reopened from recent apps.
         val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isOld) open(intent)
@@ -48,6 +50,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // The keys may be readable now, if they weren't before.
+        app?.openPhone()
         phone?.isOnScreen = true
     }
 

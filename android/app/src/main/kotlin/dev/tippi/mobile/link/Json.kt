@@ -26,6 +26,7 @@ fun readJson(text: String): Map<String, String>? = try {
     }
 } catch (_: IOException) {
     null
-} catch (_: IllegalStateException) {
+} catch (_: RuntimeException) {
+    // JsonReader throws several kinds for bad input, more than it says.
     null
 }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 /** The WebSocket underneath a relay connection. */
 interface Socket {
@@ -79,7 +80,11 @@ class RelayConnection private constructor(
     /** Starts listening. Only once whoever handles what the relay says is ready for it. */
     fun start() {
         scope.launch {
-            while (true) receive(socket.receive() ?: break)
+            while (true) {
+                receive(socket.receive() ?: break)
+                // A relay that sends without end must not keep the main thread from the screen.
+                yield()
+            }
             close()
         }
         pinging = scope.launch {

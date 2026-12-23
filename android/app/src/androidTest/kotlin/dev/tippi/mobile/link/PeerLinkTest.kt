@@ -199,9 +199,14 @@ class PeerLinkTest {
             Envelope.Kind.Hello, Envelope.Kind.Reply, Envelope.Kind.Finish, Envelope.Kind.Welcome,
             Envelope.Kind.Record)
         for (kind in kinds) test { pair ->
-            pair.interfere = { envelope, _ -> listOf(if (envelope.kind == kind) changed(envelope) else envelope) }
+            var hasChanged = false
+            pair.interfere = { envelope, _ ->
+                if (envelope.kind == kind) hasChanged = true
+                listOf(if (envelope.kind == kind) changed(envelope) else envelope)
+            }
             var succeeded = false
             pair.a.link.send(byteArrayOf(1)) { if (it == null) succeeded = true }
+            until { hasChanged }
             settle()
             assertFalse("$kind", succeeded)
             assertTrue("$kind", pair.b.received.isEmpty())
@@ -211,8 +216,14 @@ class PeerLinkTest {
     @Test
     fun theWrongSecretDoesNotConnect() = test { pair ->
         pair.a.secret = Primitives.random(32)
+        var hasAnswered = false
+        pair.interfere = { envelope, fromA ->
+            if (!fromA) hasAnswered = true
+            listOf(envelope)
+        }
         var succeeded = false
         pair.a.link.connect(Purpose.Session) { if (it == null) succeeded = true }
+        until { hasAnswered }
         settle()
         assertFalse(succeeded)
     }

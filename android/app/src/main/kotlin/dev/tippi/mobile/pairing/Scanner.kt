@@ -3,7 +3,6 @@ package dev.tippi.mobile.pairing
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -29,13 +28,15 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import dev.tippi.mobile.R
 import dev.tippi.mobile.link.now
+import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 
 /** The camera, looking for QR codes. It tells of each code once, until that has been out of view. */
 @Composable
-fun Scanner(onScan: (String) -> Unit) {
+fun Scanner(onNoCamera: () -> Unit, onScan: (String) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val latestOnScan by rememberUpdatedState(onScan)
@@ -48,7 +49,7 @@ fun Scanner(onScan: (String) -> Unit) {
         var last: String? = null
         var lastSeenAt = now()
         analysis.setAnalyzer(worker) { image ->
-            val text = image.use(::readCode)
+            val text = image.use { it.planes[0].run { readCode(buffer, rowStride, it.width) } }
             context.mainExecutor.execute {
                 if (text != null) {
                     // Not every picture is sharp enough, so one without the code means nothing.
@@ -59,14 +60,20 @@ fun Scanner(onScan: (String) -> Unit) {
                 }
             }
         }
-        val cameras = ProcessCameraProvider.awaitInstance(context)
+        var cameras: ProcessCameraProvider? = null
         try {
+            cameras = ProcessCameraProvider.awaitInstance(context)
             val camera = CameraSelector.DEFAULT_BACK_CAMERA.takeIf(cameras::hasCamera)
                 ?: CameraSelector.DEFAULT_FRONT_CAMERA
             cameras.bindToLifecycle(owner, camera, preview, analysis)
             awaitCancellation()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // CameraX has many ways to say that the camera is missing, broken or not allowed at work.
+            onNoCamera()
         } finally {
-            cameras.unbind(preview, analysis)
+            cameras?.unbind(preview, analysis)
             worker.shutdown()
         }
     }
@@ -77,15 +84,13 @@ fun Scanner(onScan: (String) -> Unit) {
     }
 }
 
-/** Returns the text of a QR code in the picture, if there is one. */
-private fun readCode(image: ImageProxy): String? {
-    // The first plane is brightness, which is all a QR code needs.
-    val plane = image.planes[0]
-    val brightness = ByteArray(plane.buffer.remaining()).also(plane.buffer::get)
+/** Returns the text of a QR code in the picture, if there is one. Brightness is all a QR code needs. */
+fun readCode(picture: ByteBuffer, rowStride: Int, width: Int): String? {
+    val brightness = ByteArray(picture.remaining()).also(picture::get)
     // The last row can be shorter than the rest.
-    val height = brightness.size / plane.rowStride
+    val height = brightness.size / rowStride
     val source = PlanarYUVLuminanceSource(
-        brightness, plane.rowStride, height, 0, 0, minOf(image.width, plane.rowStride), height, false)
+        brightness, rowStride, height, 0, 0, minOf(width, rowStride), height, false)
     return try {
         QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
     } catch (_: ReaderException) {

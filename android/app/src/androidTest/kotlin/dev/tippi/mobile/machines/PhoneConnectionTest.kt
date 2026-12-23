@@ -1,9 +1,11 @@
 package dev.tippi.mobile.machines
 
+import dev.tippi.mobile.link.Envelope
 import dev.tippi.mobile.link.FakeMachine
 import dev.tippi.mobile.link.FakeRelay
 import dev.tippi.mobile.link.LinkError
 import dev.tippi.mobile.link.RelayFrame
+import dev.tippi.mobile.link.fromBase64URL
 import dev.tippi.mobile.link.now
 import dev.tippi.mobile.link.until
 import kotlin.time.Duration.Companion.milliseconds
@@ -60,9 +62,11 @@ class PhoneConnectionTest {
             if (isLeaving) bench.machines.leave(mac.id)
             bench.answer = { _, relay -> relay.close() }
             bench.phone.isOnScreen = true
-            delay(500.milliseconds)
-            assertEquals(1, bench.relays.size)
+            until { bench.relays.firstOrNull()?.isClosed == true }
+            val start = now()
             until { bench.relays.size == 2 }
+            // Two seconds: it grows from the first failure on.
+            assertTrue(now() - start > 1500.milliseconds)
         }
     }
 
@@ -173,5 +177,110 @@ class PhoneConnectionTest {
         bench.pair(mac.code())
         assertEquals(Phone.Pairing.Idle, bench.phone.pairing)
         assertArrayEquals(mac.pairSecret, bench.machines.secret(mac.id))
+    }
+
+    @Test
+    fun aConnectionThatIsStillOpeningClosesOffScreen() = test { bench ->
+        bench.save(mac.id)
+        bench.silentHosts = setOf("relay.example.com")
+        bench.phone.isOnScreen = true
+        until { bench.relays.size == 1 }
+        bench.phone.isOnScreen = false
+        bench.phone.isOnScreen = true
+        until { bench.relays.size == 2 }
+        val (old, new) = bench.relays
+        assertEquals(listOf(true, false), listOf(old.isClosed, new.isClosed))
+        // The relay ends a phone's older connections whenever one signs in, so a late one would do harm.
+        old.letIn()
+        new.letIn()
+        until { new.count("send") > 0 }
+        assertEquals(listOf(false, true), listOf(old.hasSignedIn, new.hasSignedIn))
+    }
+
+    @Test
+    fun theWaitStartsOverOnScreen() = test { bench ->
+        bench.save(mac.id)
+        bench.answer = { _, relay -> relay.close() }
+        bench.phone.isOnScreen = true
+        until { bench.relays.firstOrNull()?.isClosed == true }
+        bench.phone.isOnScreen = false
+        bench.phone.isOnScreen = true
+        until { bench.relays.size == 2 && bench.relays[1].isClosed }
+        val start = now()
+        until { bench.relays.size == 3 }
+        assertTrue(now() - start < 3.seconds)
+    }
+
+    @Test
+    fun alreadyBeingOnScreenChangesNothing() = test { bench ->
+        bench.save(mac.id)
+        bench.refuse("send", "offline")
+        bench.phone.isOnScreen = true
+        until { bench.relays.firstOrNull()?.count("send") == 1 }
+        bench.phone.isOnScreen = true
+        delay(50.milliseconds)
+        assertEquals(1, bench.relays[0].count("send"))
+    }
+
+    @Test
+    fun oneLeavingThatFailsDoesNotHoldUpTheRest() = test { bench ->
+        for (machine in listOf(FakeRelay.stranger, mac.id)) {
+            bench.save(machine)
+            bench.machines.leave(machine)
+        }
+        bench.answer = { frame, relay ->
+            if (frame.device("peer") == FakeRelay.stranger) relay.refuse(frame, "internal") else relay.ok(frame)
+        }
+        bench.phone.isOnScreen = true
+        until { bench.machines.leaving == listOf(FakeRelay.stranger) }
+    }
+
+    @Test
+    fun theLastLeavingDoesNotEndTheConnectionOfAPairing() = test { bench ->
+        bench.save(FakeRelay.stranger)
+        bench.machines.leave(FakeRelay.stranger)
+        bench.serve(mac)
+        val usual = bench.answer
+        var unpair: RelayFrame? = null
+        var join: RelayFrame? = null
+        bench.answer = { frame, relay ->
+            when (frame.type) {
+                "unpair" -> unpair = frame
+                "join" -> join = frame
+                else -> usual(frame, relay)
+            }
+        }
+        bench.phone.isOnScreen = true
+        until { unpair != null }
+        bench.phone.pair(mac.code())
+        until { join != null }
+        bench.relays[0].ok(requireNotNull(unpair))
+        until { bench.machines.leaving.isEmpty() }
+        delay(50.milliseconds)
+        usual(requireNotNull(join), bench.relays[0])
+        bench.finishPairing()
+        assertEquals(Phone.Pairing.Idle, bench.phone.pairing)
+        assertEquals(listOf(mac.id), bench.machines.all.map { it.id })
+    }
+
+    @Test
+    fun aLateRefusalNeverEndsANewPairing() = test { bench ->
+        bench.serve(mac)
+        val usual = bench.answer
+        var held: RelayFrame? = null
+        bench.answer = { frame, relay ->
+            val envelope = frame["payload"]?.fromBase64URL()?.let(Envelope::parse)
+            if (held == null && envelope?.kind == Envelope.Kind.Record) held = frame else usual(frame, relay)
+        }
+        bench.phone.isOnScreen = true
+        bench.pair(mac.code())
+        until { held != null }
+        // The greeting of the first pairing is still on its way when the second one is done.
+        bench.pair(mac.code())
+        bench.relays[0].refuse(requireNotNull(held), "not_paired")
+        until { mac.received.isNotEmpty() }
+        delay(50.milliseconds)
+        assertArrayEquals(mac.pairSecret, bench.machines.secret(mac.id))
+        assertTrue(mac.isPaired)
     }
 }

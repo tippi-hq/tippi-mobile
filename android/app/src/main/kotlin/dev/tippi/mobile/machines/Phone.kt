@@ -46,12 +46,15 @@ class Phone(
     /** Whether the app is on screen. The link is closed the rest of the time, to spare the battery. */
     var isOnScreen = false
         set(value) {
+            if (field == value) return
             field = value
+            // The network may well be back, and someone is waiting now.
+            pause = SHORTEST_PAUSE
             if (value) settle() else disconnect()
         }
 
     /** One try at being connected, from opening to closing. Only the newest one counts. */
-    private class Attempt(val relay: RelayAddress) {
+    private class Attempt(val relay: RelayAddress, val socket: Socket) {
         val startedAt = now()
         lateinit var opening: Deferred<DeviceLink>
         var link: DeviceLink? = null
@@ -153,7 +156,7 @@ class Phone(
             if (it.relay == relay) return it.opening.await()
             disconnect()
         }
-        val new = Attempt(relay)
+        val new = Attempt(relay, makeSocket(relay, machines.identity.deviceID))
         attempt = new
         // It finishes even if whoever started it is cancelled, so no open connection is ever lost. It is
         // lazy, so that it can't be done before it is noted here.
@@ -163,9 +166,8 @@ class Phone(
 
     private suspend fun open(new: Attempt): DeviceLink {
         try {
-            val socket = makeSocket(new.relay, machines.identity.deviceID)
-            val link =
-                DeviceLink.connect(scope, new.relay, machines.identity, machines, Handlers(new), socket)
+            val link = DeviceLink.connect(
+                scope, new.relay, machines.identity, machines, Handlers(new), new.socket)
             // It may have ended already, or something newer may count now.
             if (attempt !== new || !link.isOpen) {
                 link.close()
@@ -191,10 +193,12 @@ class Phone(
 
     private fun disconnect() {
         retrying?.cancel()
-        val link = attempt?.link
+        val old = attempt
         // Cleared first, so that closing it doesn't count as something to recover from.
         attempt = null
-        link?.close()
+        old?.link?.close()
+        // Without a link it is still signing in. The relay would end this phone's newer connection for it.
+        old?.socket?.close()
     }
 
     private fun disconnectIfUnneeded() {
@@ -225,7 +229,7 @@ class Phone(
                     machines.setLeft(machine)
                 } catch (_: LinkException) {
                     // It stays on the list, and the next connection tries again.
-                    return@launch
+                    if (!link.isOpen) return@launch
                 }
             }
             disconnectIfUnneeded()

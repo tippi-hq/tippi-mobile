@@ -1,10 +1,12 @@
 package dev.tippi.mobile.link
 
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -145,6 +147,7 @@ class DeviceLinkTest {
     fun aRelayThatMakesNoSenseIsLeft() = onMain { scope ->
         val nonsense = listOf(
             "{}", "nonsense", """{"type":"new"}""", """{"type":"message","from":"x","payload":""}""",
+            """{"type":"\uZZZZ"}""", """{"type":"error","id":-1,"cod":"x"}/}""",
             "[".repeat(100_000))
         for (text in nonsense) {
             var closed = false
@@ -195,5 +198,34 @@ class DeviceLinkTest {
             val link = connect(scope, FakeRelay { frame, relay -> relay.refuse(frame, code) })
             assertFails(error) { link.unpair(FakeRelay.stranger) }
         }
+    }
+
+    @Test
+    fun aSilentRelayIsNotWaitedForForever() = onMain { scope ->
+        val link = connect(scope, FakeRelay { _, _ -> })
+        val answer = scope.async { link.unpair(FakeRelay.stranger) }
+        assertFails(LinkError.Timeout) { connect(scope, FakeRelay(isSilent = true) { _, _ -> }) }
+        assertFails(LinkError.Timeout) { answer.await() }
+    }
+
+    @Test
+    fun aRelayMustChallengeProperly() = onMain { scope ->
+        val relay = FakeRelay(isSilent = true) { _, _ -> }
+        relay.tell(RelayFrame("challenge", "nonce" to ByteArray(16).base64URL))
+        assertFails(LinkError.SignInFailed) { connect(scope, relay) }
+        assertFalse(relay.hasSignedIn)
+    }
+
+    @Test
+    fun aRelayThatNeverStopsDoesNotFreezeTheScreen() = onMain { scope ->
+        val relay = FakeRelay { _, _ -> }
+        connect(scope, relay)
+        var turns = 0
+        scope.launch { repeat(100) { yield(); turns += 1 } }
+        // It always has another message waiting.
+        val stop = now() + 300.milliseconds
+        repeat(20_000) { relay.tell(RelayFrame("joined", "guest" to "x")) }
+        until { turns == 100 }
+        assertTrue(now() < stop + 5.seconds)
     }
 }
