@@ -1,0 +1,85 @@
+# Architecture
+
+Two thin native apps, one per platform. They pair with the user's computers and servers, keep an
+encrypted link to each, and show tippi's web UI. Agents never run on the phone.
+
+## Who does what
+
+| Repo | Owns |
+| --- | --- |
+| `tippi` | The engine, the web UI with its phone layouts, the desktop apps, the engine's API |
+| [`tippi-cloud`](https://github.com/tippi-hq/tippi-cloud) | The relay, and the pairing and encryption protocol |
+| `tippi-mobile` (this one) | The iPhone and Android apps |
+
+```
+ phone                                                     computer or server
+┌───────────────────────────────┐                        ┌──────────────────┐
+│ web view: tippi's web UI      │                        │ engine           │
+│        ▲ bridge               │    encrypted, direct   │  serves the UI   │
+│        ▼                      │    or by the relay     │  runs the agents │
+│ native: pairing, keys, link,  │◄──────────────────────►│                  │
+│ saved copy, push, camera      │                        │                  │
+└───────────────────────────────┘                        └──────────────────┘
+```
+
+## The web UI
+
+- **It comes from the newest engine the phone is paired with,** and the app keeps a copy for offline
+  use. It is never bundled into the app.
+- **Chats, projects, approvals and settings are web UI,** so they belong in the `tippi` repo. If a
+  change can be made there, it should be.
+- **What the app shows by itself** is what has to work before there is a web UI: pairing, connecting
+  for the first time, and saying what went wrong.
+
+## The bridge
+
+- The web UI asks the app for something by name, such as opening the camera. It is the same bridge as
+  the desktop apps have.
+- **Either side can be older.** The web UI does without a handler the app doesn't have. So never change
+  what a shipped handler takes or returns: add a new one.
+- Only tippi's own page can use it, never a frame: artifacts are pages that agents wrote.
+
+## Pairing and encryption
+
+- **The protocol is version 1 of tippi cloud's
+  [`docs/protocol.md`](https://github.com/tippi-hq/tippi-cloud/blob/main/docs/protocol.md).** Both apps
+  follow it exactly.
+- **It is native code, written once in Swift and once in Kotlin.** The web view can't do it: iPhone's
+  has no post-quantum key exchange. It also has to work before there is a web UI, and when a push wakes
+  the app with no page open.
+- **Shared test vectors keep the two honest.** tippi cloud publishes them, and each app has to
+  reproduce every one.
+
+| Job | iPhone | Android |
+| --- | --- | --- |
+| Key exchange (X-Wing) | libsodium 1.0.22 or later | libsodium 1.0.22 or later |
+| AES-256-GCM | CryptoKit | The system's `javax.crypto` |
+| Keeping the keys | Keychain | Encrypted with an Android Keystore key |
+| Direct links | The web view's WebRTC | The web view's WebRTC |
+
+## Push
+
+- A push says nothing: no names, no text, no IDs of chats. It wakes the app, which fetches the news
+  over the encrypted link.
+- iOS closes connections when the app isn't open, so push is the only way to reach the phone then.
+
+## Decisions
+
+| Decision | Why |
+| --- | --- |
+| A repo of its own | Its own tools, signing keys and store reviews, on its own schedule |
+| One repo for both apps | They follow the same protocol and bridge, and a feature should reach both |
+| Native shells, not a cross-platform framework | The screens are already shared as web UI. What is left is each platform's own features |
+| iOS 17 and Android 10 or later | Set in tippi's feature spec |
+| Copies built by others can't use tippi's own relay | App Attest and Play Integrity tell it which app is asking. A self-hosted relay doesn't need them |
+
+## Open questions
+
+Answer these here before writing the code they affect.
+
+- **App IDs.** They can't be changed once an app is in a store.
+- **Ed25519 on Android.** Older Android versions may not offer it to apps. libsodium does.
+- **Direct links with no page open.** WebRTC is in the web view, so a push would go through the relay.
+- **How much an iPhone can do when a push arrives.** Fetching, decrypting and showing the news has to
+  fit the little time and memory iOS gives it. Try this early.
+- **How the saved web UI is checked** before the app runs it.
