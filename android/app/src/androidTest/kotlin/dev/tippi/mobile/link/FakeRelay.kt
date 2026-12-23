@@ -12,6 +12,8 @@ class FakeRelay(isSilent: Boolean = false, private val answer: Answer) : Socket 
     val frames = mutableListOf<RelayFrame>()
     var isClosed = false
         private set
+    var hasSignedIn = false
+        private set
     private val messages = Channel<String>(Channel.UNLIMITED)
 
     init {
@@ -39,7 +41,10 @@ class FakeRelay(isSilent: Boolean = false, private val answer: Answer) : Socket 
 
     override fun send(text: String) {
         val frame = RelayFrame.parse(text) ?: return
-        if (frame.type == "auth") return tell(RelayFrame("ready"))
+        if (frame.type == "auth") {
+            hasSignedIn = true
+            return tell(RelayFrame("ready"))
+        }
         frames += frame
         answer(frame, this)
     }

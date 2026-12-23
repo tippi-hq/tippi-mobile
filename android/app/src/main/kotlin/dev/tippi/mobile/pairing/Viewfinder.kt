@@ -54,6 +54,7 @@ import dev.tippi.mobile.Words
 fun Viewfinder(isPairing: Boolean, onScan: (String) -> Unit) {
     val context = LocalContext.current
     var isAllowed by remember { mutableStateOf(context.mayUseCamera()) }
+    var hasFailed by remember { mutableStateOf(false) }
     var wasRefused by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(RequestPermission()) {
         isAllowed = it
@@ -73,9 +74,9 @@ fun Viewfinder(isPairing: Boolean, onScan: (String) -> Unit) {
     ) {
         when {
             isPairing -> Reason(R.string.pairing_underway)
-            !context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ->
+            hasFailed || !context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) ->
                 Reason(R.string.pairing_no_camera)
-            isAllowed -> Scanner(onScan)
+            isAllowed -> Scanner(onNoCamera = { hasFailed = true }, onScan)
             wasRefused -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Reason(R.string.pairing_camera_denied)
                 WordButton(stringResource(R.string.pairing_open_settings)) { context.openSettings() }

@@ -58,6 +58,8 @@ class DeviceLink private constructor(
                 pairing -= peer
                 // Until the relay hears this, the pairing ends by itself after five minutes.
                 request(RelayFrame.confirm(peer))
+                // It may have been unpaired again already.
+                if (secrets.secret(peer) == null) throw LinkException(LinkError.NotPaired)
             } catch (failure: LinkException) {
                 // The other device may think it worked. Ending it on both never leaves half a pairing.
                 try {

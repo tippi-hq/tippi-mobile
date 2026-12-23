@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -21,11 +22,14 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class LockedFile(private val file: File) {
     private val atomic = AtomicFile(file)
-    private val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    /** Where older Android versions keep the last good version while they write a new one. */
+    private val backup = File(file.path + ".bak")
+    private val keys by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
     /** Returns null if nothing was saved. Throws if there is something that can't be read. */
     fun read(): ByteArray? = orStorageFailed {
-        if (!file.exists()) return null
+        if (!file.exists() && !backup.exists()) return null
         val saved = atomic.readFully()
         val key = keys.getKey(file.name, null) ?: throw LinkException(LinkError.StorageFailed)
         Cipher.getInstance(CIPHER).run {
@@ -63,6 +67,9 @@ class LockedFile(private val file: File) {
     private inline fun <T> orStorageFailed(work: () -> T): T = try {
         work()
     } catch (_: GeneralSecurityException) {
+        throw LinkException(LinkError.StorageFailed)
+    } catch (_: ProviderException) {
+        // What the Keystore throws when the phone's secure hardware fails.
         throw LinkException(LinkError.StorageFailed)
     } catch (_: IOException) {
         throw LinkException(LinkError.StorageFailed)

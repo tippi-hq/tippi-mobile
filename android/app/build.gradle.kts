@@ -25,6 +25,8 @@ android {
     }
     sourceSets["androidTest"].assets.directories += "../../test-vectors"
     buildFeatures.compose = true
+    // OkHttp brings it for cookies, which this app has none of. Its licence is one we don't use.
+    androidResources.ignoreAssetsPatterns += "PublicSuffixDatabase.list"
     buildTypes {
         release {
             isMinifyEnabled = true

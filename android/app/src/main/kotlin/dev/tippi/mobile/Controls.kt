@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindowProvider
 
 /** Text in one of the app's colours. */
 @Composable
@@ -58,6 +61,9 @@ fun WordButton(
 @Composable
 fun Question(title: String, detail: String, onDismiss: () -> Unit, buttons: @Composable () -> Unit) =
     Dialog(onDismiss) {
+        // Another app could show something harmless on top and let the tap through to the question.
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.decorView?.filterTouchesWhenObscured = true }
         Column(
             Modifier.clip(RoundedCornerShape(20.dp)).background(colorResource(R.color.panel))
                 .padding(start = 24.dp, top = 24.dp, end = 12.dp, bottom = 12.dp),
