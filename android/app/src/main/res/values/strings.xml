@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">tippi</string>
+    <string name="pairing_title">Pair with your Mac or server</string>
+    <string name="pairing_steps">On your Mac, open tippi, then Settings › General › Pair a phone. On a server, use the code the install script shows.</string>
+</resources>
