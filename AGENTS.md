@@ -21,9 +21,10 @@ work around a decision in code. If a requirement is unclear, ask. Don't guess.
 ## Repo layout
 
 ```
-ios/       the iPhone app, in Swift
-android/   the Android app, in Kotlin
-docs/      the binding docs above
+ios/            the iPhone app, in Swift
+android/        the Android app, in Kotlin
+docs/           the binding docs above
+test-vectors/   the protocol's test vectors. Copied from tippi cloud, so never edited here
 ```
 
 - No `utils/`, `helpers/` or `common/` folders. Code lives next to the feature that uses it.
