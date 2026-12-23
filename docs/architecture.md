@@ -41,21 +41,39 @@ encrypted link to each, and show tippi's web UI. Agents never run on the phone.
 
 ## Pairing and encryption
 
-- **The protocol is version 1 of tippi cloud's
+- **The protocol is version 2 of tippi cloud's
   [`docs/protocol.md`](https://github.com/tippi-hq/tippi-cloud/blob/main/docs/protocol.md).** Both apps
   follow it exactly.
 - **It is native code, written once in Swift and once in Kotlin.** The web view can't do it: iPhone's
   has no post-quantum key exchange. It also has to work before there is a web UI, and when a push wakes
   the app with no page open.
 - **Shared test vectors keep the two honest.** tippi cloud publishes them, and each app has to
-  reproduce every one.
+  reproduce every one. `test-vectors/` is a copy.
+- **A phone uses one relay:** the one its machines are on. The first code decides which. A QR code names
+  its relay. A typed code can't, so without any machines it is looked for on tippi's own,
+  `relay.tippi.dev`.
+- **A code that the user didn't type is never used without asking,** whether it came from a link or the
+  camera.
+- **Deleting the app deletes its keys.** The iPhone's Keychain would keep them otherwise.
 
 | Job | iPhone | Android |
 | --- | --- | --- |
 | Key exchange (X-Wing) | libsodium 1.0.22 or later | libsodium 1.0.22 or later |
+| Typed codes (CPace) | libsodium's ristretto255 | libsodium's ristretto255 |
 | AES-256-GCM | CryptoKit | The system's `javax.crypto` |
 | Keeping the keys | Keychain | Encrypted with an Android Keystore key |
 | Direct links | The web view's WebRTC | The web view's WebRTC |
+
+## What devices say to each other
+
+Inside the encrypted link, messages are JSON objects with a `type`. A device ignores a type it doesn't
+know, because the other one may be newer.
+
+| Type | Fields | When |
+| --- | --- | --- |
+| `name` | `name`: what the device calls itself, at most 64 characters | Whenever it connects, and right after pairing |
+
+If the relay answers that the two aren't paired, the other device has unpaired in the meantime.
 
 ## Push
 
