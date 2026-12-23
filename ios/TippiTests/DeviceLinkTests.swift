@@ -106,6 +106,24 @@ private final class Secrets: PeerSecrets {
     link.close()
   }
 
+  @Test func aSilentRelayIsNotWaitedForForever() async throws {
+    let link = try await connect(FakeRelay { _, _ in })
+    let answer = Task { try await link.unpair(FakeRelay.stranger) }
+    await #expect(throws: LinkError.timeout) {
+      _ = try await connect(FakeRelay(isSilent: true) { _, _ in })
+    }
+    await #expect(throws: LinkError.timeout) { try await answer.value }
+  }
+
+  @Test func aRelayMustChallengeProperly() async throws {
+    let relay = FakeRelay(isSilent: true) { _, _ in }
+    var challenge = RelayFrame(type: "challenge")
+    challenge.nonce = Bytes(repeating: 1, count: 16).base64URL
+    relay.tell(challenge)
+    await #expect(throws: LinkError.signInFailed) { _ = try await connect(relay) }
+    #expect(!relay.hasSignedIn)
+  }
+
   @Test func onlyOnePairingRunsAtATime() async throws {
     let relay = FakeRelay { _, _ in }
     let link = try await connect(relay)

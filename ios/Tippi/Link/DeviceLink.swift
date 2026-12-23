@@ -75,6 +75,8 @@ final class DeviceLink {
       pairing[peer] = nil
       // Until the relay hears this, the pairing ends by itself after five minutes.
       _ = try await request(.confirm(peer))
+      // It may have been unpaired again already.
+      guard secrets.secret(for: peer) != nil else { throw LinkError.notPaired }
     } catch {
       // The other device may think it worked. Ending it on both never leaves half a pairing.
       try? await unpair(peer)

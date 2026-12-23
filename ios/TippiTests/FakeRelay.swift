@@ -11,6 +11,7 @@ final class FakeRelay: Socket {
   private var waiting: [String] = []
   private var reader: CheckedContinuation<String, any Error>?
   private(set) var isClosed = false
+  private(set) var hasSignedIn = false
 
   /// One that `isSilent` lets nobody in until it is told to.
   init(isSilent: Bool = false, _ answer: @escaping Answer) {
@@ -53,7 +54,10 @@ final class FakeRelay: Socket {
 
   func send(_ text: String) {
     guard let frame = RelayFrame(text) else { return }
-    if frame.type == "auth" { return tell(RelayFrame(type: "ready")) }
+    if frame.type == "auth" {
+      hasSignedIn = true
+      return tell(RelayFrame(type: "ready"))
+    }
     frames.append(frame)
     answer(frame, self)
   }

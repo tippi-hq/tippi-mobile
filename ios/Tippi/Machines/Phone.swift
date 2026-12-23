@@ -21,6 +21,9 @@ final class Phone {
   /// Whether the app is on screen. The link is closed the rest of the time, because iOS would freeze it.
   var isOnScreen = false {
     didSet {
+      guard isOnScreen != oldValue else { return }
+      // The network may well be back, and someone is waiting now.
+      pause = Self.pauses.shortest
       if isOnScreen { settle() } else { disconnect() }
     }
   }
@@ -28,11 +31,15 @@ final class Phone {
   /// One try at being connected, from opening to closing. Only the newest one counts.
   private final class Attempt {
     let relay: RelayAddress
+    let socket: any Socket
     let startedAt = ContinuousClock.now
     var opening: Task<DeviceLink, any Error>?
     var link: DeviceLink?
 
-    init(_ relay: RelayAddress) { self.relay = relay }
+    init(_ relay: RelayAddress, over socket: any Socket) {
+      self.relay = relay
+      self.socket = socket
+    }
   }
 
   private static let pauses = (shortest: Duration.seconds(1), longest: Duration.seconds(30))
@@ -147,7 +154,7 @@ final class Phone {
       return try await opening.value
     }
     disconnect()
-    let new = Attempt(relay)
+    let new = Attempt(relay, over: makeSocket(relay, machines.identity.deviceID))
     attempt = new
     let opening = Task { try await open(new) }
     new.opening = opening
@@ -162,7 +169,7 @@ final class Phone {
           onMessage: { [weak self] in self?.receive($1, from: $0, done: $2) },
           onUnpaired: { [weak self] _ in self?.disconnectIfUnneeded() },
           onClosed: { [weak self, weak new] in if let new { self?.ended(new) } }),
-        over: makeSocket(new.relay, machines.identity.deviceID))
+        over: new.socket)
       // It may have ended already, or something newer may count now.
       guard attempt === new, link.isOpen else {
         link.close()
@@ -179,10 +186,12 @@ final class Phone {
 
   private func disconnect() {
     retrying?.cancel()
-    let link = attempt?.link
+    let old = attempt
     // Cleared first, so that closing it doesn't count as something to recover from.
     attempt = nil
-    link?.close()
+    old?.link?.close()
+    // Without a link it is still signing in. The relay would end this phone's newer connection for it.
+    old?.socket.close()
   }
 
   private func disconnectIfUnneeded() {
@@ -208,9 +217,13 @@ final class Phone {
         // Looked at again each time, because it may have been paired anew in the meantime.
         guard pairing != .underway else { return }
         guard machines.leaving.contains(machine) else { continue }
-        // If it fails it stays on the list, and the next connection tries again.
-        guard (try? await link.unpair(machine)) != nil else { return }
-        try? machines.setLeft(machine)
+        do {
+          try await link.unpair(machine)
+          try machines.setLeft(machine)
+        } catch {
+          // It stays on the list, and the next connection tries again.
+          guard link.isOpen else { return }
+        }
       }
       disconnectIfUnneeded()
     }
