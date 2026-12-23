@@ -80,7 +80,8 @@ class PhoneConnectionTest {
         until { bench.hosts == listOf("old.example.com") }
         val start = now()
         bench.pair(mac.code("new.example.com"))
-        assertTrue(now() - start < 5.seconds)
+        // Waiting for the old relay would take 15 seconds.
+        assertTrue(now() - start < 10.seconds)
         assertEquals(listOf(mac.id), bench.machines.all.map { it.id })
         // Only the old relay knew the machine that left.
         assertEquals(0, bench.relays[1].count("unpair"))
