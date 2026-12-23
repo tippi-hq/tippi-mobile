@@ -28,6 +28,10 @@ target_compile_definitions(sodium
         HAVE_SYS_MMAN_H HAVE_SYS_PARAM_H HAVE_SYS_RANDOM_H HAVE_WEAK_SYMBOLS
         $<$<EQUAL:${CMAKE_SIZEOF_VOID_P},8>:HAVE_TI_MODE>)
 target_compile_options(sodium PRIVATE -fvisibility=hidden -fno-strict-aliasing -fno-strict-overflow -w)
+# With debug info, NDK 30's compiler takes minutes and over 12 GB for this one file on 32-bit ARM, which
+# is more than CI has.
+set_source_files_properties(${sodium}/crypto_core/keccak1600/ref/keccak1600_ref.c
+    PROPERTIES COMPILE_OPTIONS -g0)
 
 add_library(tippi SHARED sodium.c)
 target_compile_options(tippi PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)
