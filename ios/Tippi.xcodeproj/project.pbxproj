@@ -9,11 +9,16 @@
 		719910000000000000000002 /* TippiUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TippiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		719910000000000000000003 /* Tippi */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Tippi; sourceTree = "<group>"; };
 		719910000000000000000004 /* TippiUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TippiUITests; sourceTree = "<group>"; };
+		719910000000000000000030 /* TippiTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TippiTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		719910000000000000000031 /* TippiTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TippiTests; sourceTree = "<group>"; };
+		719910000000000000000032 /* test-vectors */ = {isa = PBXFileSystemSynchronizedRootGroup; name = "test-vectors"; path = "../test-vectors"; sourceTree = "<group>"; };
 		719910000000000000000005 = {
 			isa = PBXGroup;
 			children = (
 				719910000000000000000003 /* Tippi */,
+				719910000000000000000031 /* TippiTests */,
 				719910000000000000000004 /* TippiUITests */,
+				719910000000000000000032 /* test-vectors */,
 				719910000000000000000006 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -22,6 +27,7 @@
 			isa = PBXGroup;
 			children = (
 				719910000000000000000001 /* Tippi.app */,
+				719910000000000000000030 /* TippiTests.xctest */,
 				719910000000000000000002 /* TippiUITests.xctest */,
 			);
 			name = Products;
@@ -43,6 +49,9 @@
 				719910000000000000000003 /* Tippi */,
 			);
 			name = Tippi;
+			packageProductDependencies = (
+				719910000000000000000041 /* Clibsodium */,
+			);
 			productName = Tippi;
 			productReference = 719910000000000000000001;
 			productType = "com.apple.product-type.application";
@@ -68,11 +77,36 @@
 			productReference = 719910000000000000000002;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		719910000000000000000033 /* TippiTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 719910000000000000000034;
+			buildPhases = (
+				719910000000000000000035,
+				719910000000000000000036,
+				719910000000000000000037,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				719910000000000000000038,
+			);
+			fileSystemSynchronizedGroups = (
+				719910000000000000000031 /* TippiTests */,
+				719910000000000000000032 /* test-vectors */,
+			);
+			name = TippiTests;
+			productName = TippiTests;
+			productReference = 719910000000000000000030;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		719910000000000000000009 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				TargetAttributes = {
+					719910000000000000000033 = {
+						TestTargetID = 719910000000000000000007;
+					};
 					719910000000000000000008 = {
 						TestTargetID = 719910000000000000000007;
 					};
@@ -86,12 +120,16 @@
 				Base,
 			);
 			mainGroup = 719910000000000000000005;
+			packageReferences = (
+				719910000000000000000040 /* swift-sodium */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 719910000000000000000006 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				719910000000000000000007 /* Tippi */,
+				719910000000000000000033 /* TippiTests */,
 				719910000000000000000008 /* TippiUITests */,
 			);
 		};
@@ -106,6 +144,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				719910000000000000000042 /* Clibsodium */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -148,6 +187,83 @@
 			proxyType = 1;
 			remoteGlobalIDString = 719910000000000000000007;
 			remoteInfo = Tippi;
+		};
+		719910000000000000000035 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		719910000000000000000036 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		719910000000000000000037 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		719910000000000000000038 = {
+			isa = PBXTargetDependency;
+			target = 719910000000000000000007 /* Tippi */;
+			targetProxy = 719910000000000000000039;
+		};
+		719910000000000000000039 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 719910000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 719910000000000000000007;
+			remoteInfo = Tippi;
+		};
+		719910000000000000000040 /* swift-sodium */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jedisct1/swift-sodium";
+			requirement = {
+				kind = exactVersion;
+				version = 0.12.0;
+			};
+		};
+		719910000000000000000041 /* Clibsodium */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 719910000000000000000040 /* swift-sodium */;
+			productName = Clibsodium;
+		};
+		719910000000000000000042 /* Clibsodium */ = {isa = PBXBuildFile; productRef = 719910000000000000000041 /* Clibsodium */; };
+		719910000000000000000043 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.tippi.mobile.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Tippi.app/Tippi";
+			};
+			name = Debug;
+		};
+		719910000000000000000044 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.tippi.mobile.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Tippi.app/Tippi";
+			};
+			name = Release;
+		};
+		719910000000000000000034 /* TippiTests */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				719910000000000000000043 /* Debug */,
+				719910000000000000000044 /* Release */,
+			);
+			defaultConfigurationName = Release;
 		};
 		71991000000000000000001E /* Debug */ = {
 			isa = XCBuildConfiguration;
