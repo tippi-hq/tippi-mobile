@@ -70,6 +70,7 @@ encrypted link to each, and show tippi's web UI. Agents never run on the phone.
 | A repo of its own | Its own tools, signing keys and store reviews, on its own schedule |
 | One repo for both apps | They follow the same protocol and bridge, and a feature should reach both |
 | Native shells, not a cross-platform framework | The screens are already shared as web UI. What is left is each platform's own features |
+| `dev.tippi.mobile` is the app ID on both | It matches the Mac app's `dev.tippi.mac`, and can't change once an app is in a store |
 | iOS 17 and Android 10 or later | Set in tippi's feature spec |
 | Copies built by others can't use tippi's own relay | App Attest and Play Integrity tell it which app is asking. A self-hosted relay doesn't need them |
 
@@ -77,7 +78,6 @@ encrypted link to each, and show tippi's web UI. Agents never run on the phone.
 
 Answer these here before writing the code they affect.
 
-- **App IDs.** They can't be changed once an app is in a store.
 - **Ed25519 on Android.** Older Android versions may not offer it to apps. libsodium does.
 - **Direct links with no page open.** WebRTC is in the web view, so a push would go through the relay.
 - **How much an iPhone can do when a push arrives.** Fetching, decrypting and showing the news has to
