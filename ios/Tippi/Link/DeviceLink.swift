@@ -2,7 +2,7 @@
 @MainActor
 protocol PeerSecrets: AnyObject {
   func secret(for peer: DeviceID) -> Bytes?
-  func save(_ secret: Bytes, for peer: DeviceID) throws
+  func save(_ secret: Bytes, for peer: DeviceID, through relay: RelayAddress) throws
   func delete(_ peer: DeviceID) throws
 }
 
@@ -170,7 +170,7 @@ final class DeviceLink {
           guard let self else { return completion(.failure(.closed)) }
           transmit(envelope, to: peer, completion)
         },
-        paired: { [weak self] in try self?.secrets.save($0, for: peer) },
+        paired: { [relay, secrets] in try secrets.save($0, for: peer, through: relay) },
         received: { [weak self] in self?.handlers.onMessage(peer, $0, $1) }))
     links[peer] = link
     return link

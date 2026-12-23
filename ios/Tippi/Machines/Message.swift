@@ -23,7 +23,8 @@ enum Message: Equatable {
     }
     let trimmed = String(String.UnicodeScalarView(shown)).trimmingCharacters(in: .whitespaces)
     guard !trimmed.isEmpty else { return nil }
-    self = .name(String(trimmed.prefix(Self.longestName)))
+    // Not counted in characters, because one of those can have any number of accents.
+    self = .name(String(trimmed.unicodeScalars.prefix(Self.longestName)))
   }
 
   func encoded() throws -> Bytes {

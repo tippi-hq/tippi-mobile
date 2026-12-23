@@ -59,7 +59,9 @@ struct TypedCode: Equatable, Sendable {
 
   init?(_ text: String) {
     let typed = Self.clean(text)
-    guard typed.count == Self.length, typed.allSatisfy(Self.characters.contains) else { return nil }
+    // Swift counts some other characters as equal to ours, such as the sign for kelvin and K.
+    guard typed.count == Self.length, typed.allSatisfy({ $0.isASCII && Self.characters.contains($0) })
+    else { return nil }
     name = String(typed.prefix(4))
     secret = String(typed.suffix(4))
   }

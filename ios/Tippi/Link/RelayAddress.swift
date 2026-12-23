@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a relay is. Two addresses are the same relay if their hosts match.
-struct RelayAddress: Equatable, Sendable {
+struct RelayAddress: Codable, Equatable, Sendable {
   /// What a device signs to sign in: lower case, with the port unless it is the default.
   let host: String
   let connectURL: URL

@@ -6,8 +6,12 @@ import Testing
 @MainActor
 private final class Secrets: PeerSecrets {
   var all: [DeviceID: Bytes] = [:]
+  var isFull = false
   func secret(for peer: DeviceID) -> Bytes? { all[peer] }
-  func save(_ secret: Bytes, for peer: DeviceID) throws { all[peer] = secret }
+  func save(_ secret: Bytes, for peer: DeviceID, through relay: RelayAddress) throws {
+    guard !isFull else { throw LinkError.storageFailed }
+    all[peer] = secret
+  }
   func delete(_ peer: DeviceID) { all[peer] = nil }
 }
 
@@ -59,10 +63,7 @@ private final class Secrets: PeerSecrets {
           return
         }
         let guess = Envelope(.codeAnswer, sessionID: start.sessionID, body: Primitives.random(64))
-        var message = RelayFrame(type: "message")
-        message.from = FakeRelay.stranger.text
-        message.payload = guess.bytes.base64URL
-        relay.tell(message)
+        relay.pass(guess, from: FakeRelay.stranger)
       default: relay.reply("ok", to: frame)
       }
     }
@@ -93,6 +94,18 @@ private final class Secrets: PeerSecrets {
     #expect(closed == 1)
   }
 
+  @Test func aPairingThatCannotBeSavedIsUndone() async throws {
+    let mac = FakeMachine()
+    let relay = FakeRelay { [identity] in mac.answer($0, over: $1, to: identity.deviceID) }
+    let link = try await connect(relay)
+    secrets.isFull = true
+    let code = PairingCode.scanned(try #require(mac.code()))
+    await #expect(throws: LinkError.storageFailed) { try await link.pair(with: code) }
+    #expect(!mac.isPaired)
+    #expect(relay.count("confirm") == 0)
+    link.close()
+  }
+
   @Test func onlyOnePairingRunsAtATime() async throws {
     let relay = FakeRelay { _, _ in }
     let link = try await connect(relay)
@@ -118,10 +131,7 @@ private final class Secrets: PeerSecrets {
   @Test func strangersGetNoAnswer() async throws {
     let relay = FakeRelay { _, _ in }
     let link = try await connect(relay)
-    var message = RelayFrame(type: "message")
-    message.from = FakeRelay.stranger.text
-    message.payload = Envelope(.record, sessionID: Bytes(repeating: 0, count: 16)).bytes.base64URL
-    relay.tell(message)
+    relay.pass(Envelope(.record, sessionID: Bytes(repeating: 0, count: 16)), from: FakeRelay.stranger)
     try await Task.sleep(for: .milliseconds(50))
     #expect(relay.frames.isEmpty)
     link.close()
@@ -145,4 +155,25 @@ private final class Secrets: PeerSecrets {
     #expect((99...115).contains(relay.frames.count))
     link.close()
   }
+
+  @Test func onlySoManyRequestsCanWait() async throws {
+    let relay = FakeRelay { _, _ in }
+    let link = try await connect(relay)
+    var refused = 0
+    for _ in 0..<1500 {
+      Task {
+        do { try await link.unpair(FakeRelay.stranger) } catch LinkError.busy { refused += 1 } catch {}
+      }
+    }
+    while refused < 300 { try await Task.sleep(for: .milliseconds(5)) }
+    link.close()
+  }
+
+  @Test(arguments: [
+    ("offline", LinkError.offline), ("not_paired", .notPaired), ("invite_invalid", .codeUnknown),
+    ("too_many_peers", .tooManyPeers), ("too_many_finds", .tooManyFinds),
+    // Names of the app's own errors mean nothing when the relay says them.
+    ("storageFailed", .refused), ("closed", .refused), ("", .refused),
+  ])
+  func relayErrorsAreRead(code: String, error: LinkError) { #expect(LinkError(relayCode: code) == error) }
 }

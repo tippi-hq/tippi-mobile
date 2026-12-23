@@ -14,20 +14,35 @@ final class Phone {
   }
 
   /// tippi's own relay. A typed code can't name one, so the first one typed is looked for here.
-  private static let tippiRelay = URL(string: "wss://relay.tippi.dev")
+  private static let tippiRelay = URL(string: "wss://relay.tippi.dev").flatMap(RelayAddress.init)
 
   let machines: Machines
   private(set) var pairing = Pairing.idle
   /// Whether the app is on screen. The link is closed the rest of the time, because iOS would freeze it.
   var isOnScreen = false {
-    didSet { isOnScreen ? stayConnected() : disconnect() }
+    didSet {
+      if isOnScreen { settle() } else { disconnect() }
+    }
   }
+
+  /// One try at being connected, from opening to closing. Only the newest one counts.
+  private final class Attempt {
+    let relay: RelayAddress
+    let startedAt = ContinuousClock.now
+    var opening: Task<DeviceLink, any Error>?
+    var link: DeviceLink?
+
+    init(_ relay: RelayAddress) { self.relay = relay }
+  }
+
+  private static let pauses = (shortest: Duration.seconds(1), longest: Duration.seconds(30))
 
   @ObservationIgnored private let name: String
   @ObservationIgnored private let makeSocket: @MainActor (RelayAddress, DeviceID) -> any Socket
-  @ObservationIgnored private var link: DeviceLink?
-  @ObservationIgnored private var opening: Task<DeviceLink, any Error>?
-  @ObservationIgnored private var reconnecting: Task<Void, Never>?
+  @ObservationIgnored private var attempt: Attempt?
+  @ObservationIgnored private var retrying: Task<Void, Never>?
+  /// How long to wait before the next try. It grows while connections fail or don't last.
+  @ObservationIgnored private var pause = pauses.shortest
 
   init(
     _ machines: Machines, name: String,
@@ -61,15 +76,16 @@ final class Phone {
   func pair(with code: PairingCode) async {
     guard pairing != .underway else { return }
     pairing = .underway
-    do throws(LinkError) {
-      try await finish(code)
+    do {
+      _ = try await connection(to: relay(for: code)).pair(with: code)
       pairing = .idle
     } catch {
+      let error = error as? LinkError ?? .refused
       // The relay counts tries for each connection, so the next one needs a new one.
-      if machines.all.isEmpty || error == .tooManyFinds { disconnect() }
+      if error == .tooManyFinds { disconnect() }
       pairing = .failed(error)
     }
-    stayConnected()
+    settle()
   }
 
   /// Forgets why the last pairing failed, once the user has moved on.
@@ -78,35 +94,18 @@ final class Phone {
   }
 
   /// Ends a pairing. The machine is told now, or else the next time the phone connects.
-  func unpair(_ machine: Machine) async throws {
-    try machines.setLeaving(machine.id, true)
-    try machines.delete(machine.id)
-    if let link { await leave(machine.id, over: link) }
-    disconnectIfUnused()
+  func unpair(_ machine: Machine) throws {
+    try machines.leave(machine.id)
+    settle()
   }
 
-  private func finish(_ code: PairingCode) async throws(LinkError) {
-    do {
-      let relay = try relay(for: code)
-      let link = try await connection(to: relay)
-      try machines.use(relay)
-      let machine = try await link.pair(with: code)
-      Task { await greet(machine, over: link) }
-    } catch let error as LinkError {
-      throw error
-    } catch {
-      throw .storageFailed
-    }
-  }
-
-  private func relay(for code: PairingCode) throws -> URL {
+  private func relay(for code: PairingCode) throws -> RelayAddress {
     let current = machines.all.isEmpty ? nil : machines.relay
     switch code {
     case .scanned(let code):
-      if let current, RelayAddress(current) != RelayAddress(code.relay) {
-        throw LinkError.differentRelay
-      }
-      return code.relay
+      guard let relay = RelayAddress(code.relay) else { throw LinkError.refused }
+      if let current, current != relay { throw LinkError.differentRelay }
+      return relay
     case .typed:
       guard let relay = current ?? Self.tippiRelay else { throw LinkError.refused }
       return relay
@@ -115,98 +114,119 @@ final class Phone {
 
   // MARK: The connection
 
-  /// Opens the one connection to the relay, or joins whoever is opening it already.
-  private func connection(to relay: URL) async throws -> DeviceLink {
-    guard let address = RelayAddress(relay) else { throw LinkError.refused }
-    if let link = try await opening?.value ?? link {
-      if link.relay == address { return link }
-      // Left from machines that are all unpaired now.
-      disconnect()
+  private var isNeeded: Bool { !machines.all.isEmpty || !machines.leaving.isEmpty }
+
+  /// Gets to the connection this phone should have, after anything that may have changed that. A pairing
+  /// under way has the connection to itself until it is over.
+  private func settle() {
+    guard pairing != .underway else { return }
+    if let attempt, !isNeeded || attempt.relay != machines.relay { disconnect() }
+    if let link = attempt?.link {
+      catchUp(over: link)
+    } else {
+      connect(after: .zero)
     }
-    let handlers = DeviceLink.Handlers(
-      onMessage: { [weak self] in self?.receive($1, from: $0, done: $2) },
-      onUnpaired: { [weak self] _ in self?.disconnectIfUnused() },
-      onClosed: { [weak self] in self?.connectionClosed() })
-    let socket = makeSocket(address, machines.identity.deviceID)
-    let opening = Task { [machines] in
-      try await DeviceLink.connect(
-        to: address, as: machines.identity, secrets: machines, handlers: handlers, over: socket)
-    }
-    self.opening = opening
-    defer { self.opening = nil }
-    let link = try await opening.value
-    // It may have ended before this line was reached.
-    guard link.isOpen, isOnScreen else {
-      link.close()
-      throw LinkError.closed
-    }
-    self.link = link
-    return link
   }
 
-  /// Connects, and tries again for as long as the app is on screen and has machines.
-  private func stayConnected(after delay: Duration = .zero) {
-    guard reconnecting == nil else { return }
-    reconnecting = Task {
-      var wait = delay
-      while true {
-        try? await Task.sleep(for: wait)
-        // Whoever cancelled this may have started another one, so it isn't this one's to clear.
-        if Task.isCancelled { return }
-        guard isOnScreen, link == nil, let relay = machines.relay,
-          !machines.all.isEmpty || !machines.leaving.isEmpty
-        else { break }
-        do {
-          let link = try await connection(to: relay)
-          for machine in machines.leaving { await leave(machine, over: link) }
-          for machine in machines.all { Task { await greet(machine.id, over: link) } }
-          disconnectIfUnused()
-        } catch {
-          wait = min(max(wait * 2, .seconds(1)), .seconds(30))
-        }
+  private func connect(after wait: Duration) {
+    retrying?.cancel()
+    retrying = Task {
+      try? await Task.sleep(for: wait)
+      guard !Task.isCancelled, attempt == nil, pairing != .underway, isNeeded,
+        let relay = machines.relay
+      else { return }
+      // If it fails, `ended` tries again.
+      _ = try? await connection(to: relay)
+    }
+  }
+
+  /// Returns the connection to this relay, and opens it first if need be.
+  private func connection(to relay: RelayAddress) async throws -> DeviceLink {
+    guard isOnScreen else { throw LinkError.closed }
+    if let attempt, attempt.relay == relay, let opening = attempt.opening {
+      return try await opening.value
+    }
+    disconnect()
+    let new = Attempt(relay)
+    attempt = new
+    let opening = Task { try await open(new) }
+    new.opening = opening
+    return try await opening.value
+  }
+
+  private func open(_ new: Attempt) async throws -> DeviceLink {
+    do {
+      let link = try await DeviceLink.connect(
+        to: new.relay, as: machines.identity, secrets: machines,
+        handlers: .init(
+          onMessage: { [weak self] in self?.receive($1, from: $0, done: $2) },
+          onUnpaired: { [weak self] _ in self?.disconnectIfUnneeded() },
+          onClosed: { [weak self, weak new] in if let new { self?.ended(new) } }),
+        over: makeSocket(new.relay, machines.identity.deviceID))
+      // It may have ended already, or something newer may count now.
+      guard attempt === new, link.isOpen else {
+        link.close()
+        throw LinkError.closed
       }
-      reconnecting = nil
+      new.link = link
+      catchUp(over: link)
+      return link
+    } catch {
+      ended(new)
+      throw error
     }
   }
 
   private func disconnect() {
-    reconnecting?.cancel()
-    reconnecting = nil
+    retrying?.cancel()
+    let link = attempt?.link
+    // Cleared first, so that closing it doesn't count as something to recover from.
+    attempt = nil
     link?.close()
   }
 
-  /// Without machines, the next pairing may well use another relay.
-  private func disconnectIfUnused() {
-    if machines.all.isEmpty, pairing != .underway { disconnect() }
+  private func disconnectIfUnneeded() {
+    if !isNeeded, pairing != .underway { disconnect() }
   }
 
-  private func connectionClosed() {
-    link = nil
-    // Not at once, or a relay that keeps ending connections would be asked again and again.
-    stayConnected(after: .seconds(1))
+  private func ended(_ old: Attempt) {
+    guard attempt === old else { return }
+    attempt = nil
+    let hasLasted = ContinuousClock.now - old.startedAt > Self.pauses.longest
+    pause = hasLasted ? Self.pauses.shortest : min(pause * 2, Self.pauses.longest)
+    connect(after: pause)
   }
 
   // MARK: Messages
 
-  /// Says this phone's name. That also finds out whether the machine is still paired.
-  private func greet(_ machine: DeviceID, over link: DeviceLink) async {
-    do {
-      try await link.send(Message.name(name).encoded(), to: machine)
-    } catch LinkError.notPaired {
-      // It unpaired this phone while the phone wasn't connected.
-      try? await link.unpair(machine)
-      disconnectIfUnused()
-    } catch {
-      // It isn't connected. It hears the name the next time.
+  /// Does what had to wait for a connection: tells the machines that were unpaired, and greets the rest.
+  private func catchUp(over link: DeviceLink) {
+    guard pairing != .underway else { return }
+    for machine in machines.all { Task { await greet(machine, over: link) } }
+    Task {
+      for machine in machines.leaving {
+        // Looked at again each time, because it may have been paired anew in the meantime.
+        guard pairing != .underway else { return }
+        guard machines.leaving.contains(machine) else { continue }
+        // If it fails it stays on the list, and the next connection tries again.
+        guard (try? await link.unpair(machine)) != nil else { return }
+        try? machines.setLeft(machine)
+      }
+      disconnectIfUnneeded()
     }
   }
 
-  private func leave(_ machine: DeviceID, over link: DeviceLink) async {
+  /// Says this phone's name. That also finds out whether the machine is still paired.
+  private func greet(_ machine: Machine, over link: DeviceLink) async {
     do {
-      try await link.unpair(machine)
-      try machines.setLeaving(machine, false)
+      try await link.send(Message.name(name).encoded(), to: machine.id)
+    } catch LinkError.notPaired {
+      // It unpaired this phone while the phone wasn't connected, unless this is about an older pairing.
+      guard pairing != .underway, machines.secret(for: machine.id) == machine.secret else { return }
+      try? await link.unpair(machine.id)
+      disconnectIfUnneeded()
     } catch {
-      // It stays on the list, so the next connection tries again.
+      // It isn't connected. It hears the name the next time.
     }
   }
 
