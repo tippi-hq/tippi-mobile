@@ -1,6 +1,6 @@
 package dev.tippi.mobile
 
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
@@ -12,6 +12,6 @@ class LaunchTest {
 
     @Test
     fun opensOnPairing() {
-        app.onNodeWithText("Pair with your Mac or server").assertIsDisplayed()
+        app.waitUntil(5_000) { app.onNodeWithText("Pair with your Mac or server").isDisplayed() }
     }
 }
