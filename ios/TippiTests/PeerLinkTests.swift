@@ -182,9 +182,15 @@ private func changed(_ envelope: Envelope) -> Envelope {
 
   @Test(arguments: [Envelope.Kind.hello, .reply, .finish, .welcome, .record])
   func theRelayCannotChangeAnything(kind: Envelope.Kind) async {
-    pair.interfere = { envelope, _ in [envelope.kind == kind ? changed(envelope) : envelope] }
+    var hasChanged = false
+    pair.interfere = { envelope, _ in
+      guard envelope.kind == kind else { return [envelope] }
+      hasChanged = true
+      return [changed(envelope)]
+    }
     var succeeded = false
     pair.a.link.send([1]) { if case .success = $0 { succeeded = true } }
+    while !hasChanged { await Task.yield() }
     await settle()
     #expect(!succeeded)
     #expect(pair.b.received.isEmpty)
@@ -192,8 +198,14 @@ private func changed(_ envelope: Envelope) -> Envelope {
 
   @Test func theWrongSecretDoesNotConnect() async {
     pair.a.secret = Primitives.random(32)
+    var hasAnswered = false
+    pair.interfere = { envelope, fromA in
+      if !fromA { hasAnswered = true }
+      return [envelope]
+    }
     var succeeded = false
     pair.a.link.connect(.session) { if case .success = $0 { succeeded = true } }
+    while !hasAnswered { await Task.yield() }
     await settle()
     #expect(!succeeded)
   }

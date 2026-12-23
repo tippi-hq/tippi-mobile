@@ -11,7 +11,10 @@ final class FakeMachine {
   private(set) var received: [Message?] = []
   /// The secret for connecting again, once paired.
   private(set) var pairSecret: Bytes?
-  private let codeSecret = Primitives.random(32)
+  /// Never the same one twice, because the app remembers the codes it has tried.
+  let typedCode = String((0..<8).map { _ in "0123456789ABCDEFGHJKMNPQRSTVWXYZ".randomElement()! })
+  /// Shared through the code. A typed one takes an exchange first.
+  private var codeSecret = Primitives.random(32)
   private var responder: Responder?
   private var session: Session?
 
@@ -27,6 +30,9 @@ final class FakeMachine {
     switch frame.type {
     case "join":
       isPaired = true
+    case "find":
+      isPaired = true
+      return relay.reply("found", to: frame) { $0.host = id.text }
     case "unpair" where frame.peer == id.text:
       isPaired = false
     case "send":
@@ -44,6 +50,8 @@ final class FakeMachine {
 
   private func answer(_ envelope: Envelope, from phone: DeviceID) -> Envelope? {
     switch envelope.kind {
+    case .codeStart:
+      return answer(codeStart: envelope, from: phone)
     case .hello:
       guard let purpose = Purpose(hello: envelope),
         let secret = purpose == .pairing ? codeSecret : pairSecret
@@ -64,5 +72,22 @@ final class FakeMachine {
     default:
       return nil
     }
+  }
+
+  /// The other half of the app's `CodeExchange`.
+  private func answer(codeStart start: Envelope, from phone: DeviceID) -> Envelope? {
+    var scalar = Primitives.random(32)
+    scalar[31] &= 0x0f
+    guard let code = TypedCode(typedCode),
+      let own = CodeExchange(
+        code, typing: phone, showing: id, sessionID: start.sessionID, random: scalar)?.start.body,
+      let point = Primitives.multiply(start.body, by: scalar)
+    else { return nil }
+    let key = Primitives.sha512(
+      CodeExchange.withLengths(Bytes("CPaceRistretto255_ISK".utf8), start.sessionID, point)
+        + CodeExchange.withLengths(start.body, [], own, []))
+    codeSecret = Primitives.derive("tippi v2 code secret", from: key).bytes
+    let check = Primitives.derive("tippi v2 code check", from: key).bytes
+    return Envelope(.codeAnswer, sessionID: start.sessionID, body: own + check)
   }
 }

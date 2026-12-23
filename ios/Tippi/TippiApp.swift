@@ -57,9 +57,13 @@ struct RootView: View {
     // The pairing screen is then the only one, and nothing is on top of it.
     .onChange(of: phone.machines.all.isEmpty) { if phone.machines.all.isEmpty { isAdding = false } }
     .onChange(of: phone.pairing) { before, now in
-      // A link can start a pairing from here too, and its result has to be seen.
-      if now == .underway, !phone.machines.all.isEmpty { isAdding = true }
       if before == .underway, now == .idle { isAdding = false }
+      // A link can start a pairing from here too, and its result has to be seen. So does that of one whose
+      // screen was swiped away.
+      switch now {
+      case .underway, .failed: if !phone.machines.all.isEmpty { isAdding = true }
+      case .idle, .asking: break
+      }
     }
   }
 }
