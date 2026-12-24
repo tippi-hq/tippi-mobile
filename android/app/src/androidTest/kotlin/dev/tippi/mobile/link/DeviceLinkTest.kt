@@ -77,12 +77,12 @@ class DeviceLinkTest {
         }
         val first = FakeRelay(answer = answer)
         val link = connect(scope, first)
-        assertFails(LinkError.CodeWrong) { link.pair(code("H0ST1L-E500")) }
+        assertFails(LinkError.CodeWrong) { link.pair(code("HOSTI-LEONE")) }
         assertEquals(1, first.count("unpair"))
         // The same code again, even after a new connection.
         val second = FakeRelay(answer = answer)
         val again = connect(scope, second)
-        assertFails(LinkError.CodeUnknown) { again.pair(code("hosti1 e5oo")) }
+        assertFails(LinkError.CodeUnknown) { again.pair(code("h0st1 leone")) }
         assertTrue(second.frames.isEmpty())
         assertTrue(secrets.all.isEmpty())
     }
@@ -97,7 +97,7 @@ class DeviceLinkTest {
             }
         }
         val link = connect(scope, relay) { closed += 1 }
-        assertFails(LinkError.Closed) { link.pair(code("DR0PPE-D123")) }
+        assertFails(LinkError.Closed) { link.pair(code("DROPP-EDOUT")) }
         assertEquals(1, closed)
     }
 
@@ -130,9 +130,9 @@ class DeviceLinkTest {
     fun onlyOnePairingRunsAtATime() = onMain { scope ->
         val relay = FakeRelay { _, _ -> }
         val link = connect(scope, relay)
-        val first = scope.async { link.pair(code("0NE00N-E000")) }
+        val first = scope.async { link.pair(code("FIRST-ONEIN")) }
         until { relay.frames.isNotEmpty() }
-        assertFails(LinkError.Busy) { link.pair(code("TW00TW-0000")) }
+        assertFails(LinkError.Busy) { link.pair(code("SECON-DONEX")) }
         link.close()
         assertFails(LinkError.Closed) { first.await() }
     }
