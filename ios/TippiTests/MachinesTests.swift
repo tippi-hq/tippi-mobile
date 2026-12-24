@@ -33,6 +33,22 @@ import Testing
     #expect(after.relay == relay)
   }
 
+  /// What the first version saved knows nothing of wake keys. Not reading it would unpair everything.
+  @Test func whatAnOlderVersionSavedIsRead() throws {
+    let before = try open()
+    try before.save([1], for: machine, through: relay)
+    try before.setWake(Machine.Wake(), for: machine)
+    let data = try #require(try keychain.read())
+    var saved = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    saved["oldWakeKeys"] = nil
+    var machines = try #require(saved["all"] as? [[String: Any]])
+    #expect(machines[0].removeValue(forKey: "wake") != nil)
+    saved["all"] = machines
+    try keychain.write(JSONSerialization.data(withJSONObject: saved))
+    #expect(try open().all.map(\.id) == [machine])
+    #expect(SavedMachines(keychain)?.all.map(\.id) == [machine])
+  }
+
   @Test func pairingAgainKeepsTheName() throws {
     let machines = try open()
     try machines.save([1], for: machine, through: relay)

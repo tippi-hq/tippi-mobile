@@ -20,11 +20,17 @@ final class MachinePage: NSObject {
   private(set) var state = State.opening
   @ObservationIgnored let view: WKWebView
   @ObservationIgnored var onMachines: () -> Void = {}
+  /// Called with the ID of the chat on screen, or nil on any other of the page's screens.
+  @ObservationIgnored var onChat: (String?) -> Void = { _ in }
   @ObservationIgnored let machine: DeviceID
   @ObservationIgnored private let phone: Phone
+  @ObservationIgnored private let notices: Notices
   @ObservationIgnored private let saved: SavedUI
   @ObservationIgnored private var version: WebUI?
   @ObservationIgnored private var isUpdating = false
+  /// Where the page opens.
+  @ObservationIgnored private var start = MachinePage.address
+  @ObservationIgnored private var addressWatch: NSKeyValueObservation?
   /// The page's own requests over the bridge: its IDs, and those on the link.
   @ObservationIgnored private var requests: [String: String] = [:]
   @ObservationIgnored private var loads: [ObjectIdentifier: Load] = [:]
@@ -37,9 +43,10 @@ final class MachinePage: NSObject {
     var request: String?
   }
 
-  init(_ machine: DeviceID, on phone: Phone, storage: WebStorage) {
+  init(_ machine: DeviceID, on phone: Phone, storage: WebStorage, notices: Notices = .shared) {
     self.machine = machine
     self.phone = phone
+    self.notices = notices
     saved = SavedUI(in: storage.folder(for: machine)) { [weak phone] path in
       try await phone?.download(path, from: machine) ?? { throw LinkError.closed }()
     }
@@ -68,6 +75,12 @@ final class MachinePage: NSObject {
     // Each screen of the page is a step in its history, so the swipe goes back from one.
     view.allowsBackForwardNavigationGestures = true
     view.isOpaque = false
+    addressWatch = view.observe(\.url) { [weak self] view, _ in
+      MainActor.assumeIsolated {
+        let path = view.url?.pathComponents ?? []
+        self?.onChat(path.count == 3 && path[1] == "chat" ? path[2] : nil)
+      }
+    }
     #if DEBUG
       view.isInspectable = true
     #endif
@@ -82,9 +95,16 @@ final class MachinePage: NSObject {
       state = .unreachable
       return
     }
-    view.load(URLRequest(url: Self.address))
+    view.load(URLRequest(url: start))
+    start = Self.address
     state = .open
     await update()
+  }
+
+  /// Shows a chat, now or as soon as the page opens. It only goes there, as following a link would.
+  func show(_ chat: ChatPlace) {
+    guard let address = URL(string: chat.path, relativeTo: Self.address)?.absoluteURL else { return }
+    if state == .open { view.load(URLRequest(url: address)) } else { start = address }
   }
 
   /// Tries again, or looks for a newer version, when the app is back on screen.
@@ -136,11 +156,18 @@ final class MachinePage: NSObject {
       if let request = requests.removeValue(forKey: id) { phone.cancel(request) }
     case .refused(let id, let status): tell(PageAnswer(refusing: id, status: status))
     case .machines: onMachines()
+    case .notifications(let id, let ask): Task { await answer(ask, id: id) }
     case nil: break
     }
   }
 
-  private func tell(_ answer: PageAnswer) {
+  private func answer(_ ask: PageMessage.AboutNotifications, id: String) async {
+    if ask == .settings { notices.openSettings() }
+    let permission = await ask == .request ? notices.request() : notices.permission()
+    tell(NotificationsAnswer(id: id, ask: ask, permission: permission))
+  }
+
+  private func tell(_ answer: some Encodable) {
     guard let data = try? JSONEncoder().encode(answer) else { return }
     view.callAsyncJavaScript(
       "window.\(Self.bridge).onmessage?.({ data })",
