@@ -141,7 +141,7 @@ switches, pairs and unpairs.
 
 `notifications` is about whether the app may show any. Its `ask` is `permission` to find out, `request` to have
 the system ask the user, or `settings` to open the phone's settings for the app. The app answers with
-`notifications`, the same `ask`, and a `permission`: `granted`, `denied` or `undetermined`.
+`notifications`, the same `id` and `ask`, and a `permission`: `granted`, `denied` or `undetermined`.
 
 ### The saved web UI
 
@@ -165,24 +165,30 @@ the system ask the user, or `settings` to open the phone's settings for the app.
 1. The user allows notifications. The web UI asks at the right moment, through the bridge.
 2. The app makes a wake key for each machine and registers it at `relay.tippi.dev`, with the phone's push
    token and a proof that this is the real app: App Attest or Play Integrity. This is so whichever relay the
-   phone is paired through.
+   phone is paired through. On Android the token is Firebase's installation ID.
 3. It gives the key to that machine: `PUT /v1/notifications/phone/key`, over the encrypted link.
 
-It does so again when the push token changes, and every 30 days. When a machine is unpaired, or the user turns
-notifications off, the app has the relay forget the key. If the relay can't be reached, it asks again later.
+It does so again when the push token changes, and every 30 days. A machine that is paired anew is given its
+key again. When a machine is unpaired, or the user turns notifications off, the app has the relay forget the
+key. If the relay can't be reached, it asks again later.
 
 ### When a push arrives
 
 1. The app connects and asks each machine for `GET /v1/notifications/phone/news`: `notices` to show, and the
    IDs of those `withdrawn`, because they are answered or read.
-2. It shows them, takes back the withdrawn ones, and says so with `POST /v1/notifications/phone/news/told`.
-   A machine repeats its news until then, and a notice with an ID that is already on screen isn't shown twice.
-
+2. It shows them, takes back the withdrawn ones, and says so with `POST /v1/notifications/phone/news/told`: the
+   IDs `shown` and the IDs `withdrawn`. A machine repeats its news until then, and a notice with an ID that is
+   already on screen isn't shown twice.
 3. If it can't fetch the news in time, it says "There's news from one of your machines." An iPhone has to show
    something for every push.
 
+Each machine has 10 seconds, 256 KB and 50 notices, so that none can keep the others' news from the user.
+
 On an iPhone a notification service extension does this, and has 30 seconds. On Android the app itself does,
-when it gets a data message.
+when it gets a data message, and has 20.
+
+- **On Android only the app shows notifications.** Google's library would show a message that carries text by
+  itself, so the app takes that part away first.
 
 - **The iPhone's extension only reads.** It is a process of its own, and shares the app's item in the
   Keychain. Were both to write to it, one could undo what the other did. So the app alone pairs, unpairs and
@@ -201,6 +207,8 @@ when it gets a data message.
 | Native shells, not a cross-platform framework | The screens are already shared as web UI. What is left is each platform's own features |
 | `dev.tippi.mobile` is the app ID on both | It matches the Mac app's `dev.tippi.mac`, and can't change once an app is in a store |
 | iOS 17 and Android 10 or later | Set in tippi's feature spec |
+| On Android, Google's own libraries for push and Play Integrity | Google offers no other way to either. Their licences are the exception in `AGENTS.md`. The ones for analytics stay out, and the metrics that Firebase can export stay off |
+| The values of tippi's Firebase project come from whoever builds the app | They are no secret, but only the real app can use them. Without them the app works, and nothing can wake it |
 | Copies built by others can't be woken by push | App Attest and Play Integrity tell tippi's relay which app asks to be. They can't prove more than that: a relay can't tell a phone from a computer, and nothing proves what a computer runs. So a copy can still pair and connect |
 
 ## Open questions

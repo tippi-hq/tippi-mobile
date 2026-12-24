@@ -99,6 +99,8 @@ Breaking any of these is a blocking review comment.
   do.
 - Pin exact versions and commit the lockfiles.
 - Licences: MIT, BSD, ISC or Apache-2.0. No GPL, LGPL, AGPL, MPL, SSPL or "source-available" code.
+  - One exception: what Android's push and Play Integrity need from Google, which is under Google's own terms:
+    `com.google.android.gms:play-services-*` and `com.google.android.play:*`. Nothing else may use them.
 - No analytics, advertising or crash-reporting SDKs.
 
 ## Tests
