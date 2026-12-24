@@ -45,12 +45,18 @@ actor SavedUI {
   typealias Fetch = @Sendable (_ path: String) async throws -> Data
 
   static let listPath = "/v1/web-ui"
-  private static let fetchesAtOnce = 6
+  /// The machine takes 32 requests at once, and the page needs some for itself.
+  private static let fetchesAtOnce = 8
+  private static let updatesAtOnce = 4
 
   private let folder: URL
   private let fetch: Fetch
   /// The version the page runs. It stays the same until the page is opened again.
   private var current: WebUI?
+  /// Files on their way, so that the page and an update don't both fetch one.
+  private var fetching: [String: Task<Data, any Error>] = [:]
+  private var free = SavedUI.fetchesAtOnce
+  private var queue: [CheckedContinuation<Void, Never>] = []
 
   init(in folder: URL, fetch: @escaping Fetch) {
     self.folder = folder
@@ -66,23 +72,50 @@ actor SavedUI {
 
   func content(of file: WebUI.File) async throws -> Data {
     if let content = saved(file) { return content }
-    let content = try await fetch(file.path)
+    if let underway = fetching[file.sha256] { return try await underway.value }
+    let task = Task { try await fetchInTurn(file) }
+    fetching[file.sha256] = task
+    defer { fetching[file.sha256] = nil }
+    return try await task.value
+  }
+
+  private func fetchInTurn(_ file: WebUI.File) async throws -> Data {
+    await takeTurn()
+    defer { endTurn() }
+    let content: Data
+    do {
+      content = try await fetch(file.path)
+    } catch LinkError.closed {
+      // The relay may have dropped a part of it, and the page doesn't ask for a file twice.
+      content = try await fetch(file.path)
+    }
     guard Self.isIntact(content, file) else { throw LinkError.refused }
     try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
     try content.write(to: files.appending(path: file.sha256), options: .atomic)
     return content
   }
 
+  private func takeTurn() async {
+    if free > 0 { free -= 1 } else { await withCheckedContinuation { queue.append($0) } }
+  }
+
+  private func endTurn() {
+    if queue.isEmpty { free += 1 } else { queue.removeFirst().resume() }
+  }
+
   /// Fetches what is new on the machine. The page gets it the next time it opens.
   func update() async throws {
     let version = try await latest()
     guard version != saved else { return }
+    // Before too, so that updates which never finish can't fill the phone.
+    deleteUnused(besides: version)
     var missing = version.files.filter { saved($0) == nil }[...]
     try await withThrowingTaskGroup(of: Void.self) { group in
-      for file in missing.prefix(Self.fetchesAtOnce) {
+      // Not all of them, so that what the page asks for meanwhile gets its turn soon.
+      for file in missing.prefix(Self.updatesAtOnce) {
         group.addTask { _ = try await self.content(of: file) }
       }
-      missing = missing.dropFirst(Self.fetchesAtOnce)
+      missing = missing.dropFirst(Self.updatesAtOnce)
       while try await group.next() != nil {
         if let file = missing.popFirst() {
           group.addTask { _ = try await self.content(of: file) }
@@ -118,7 +151,7 @@ actor SavedUI {
   }
 
   private func deleteUnused(besides version: WebUI) {
-    let used = Set((version.files + (current?.files ?? [])).map(\.sha256))
+    let used = Set([version, saved, current].compactMap { $0?.files }.joined().map(\.sha256))
     let names = (try? FileManager.default.contentsOfDirectory(atPath: files.path)) ?? []
     for name in names where !used.contains(name) {
       // One that stays only takes up space, and the next update tries again.

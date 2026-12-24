@@ -5,6 +5,8 @@ import Foundation
 enum PageMessage: Equatable {
   case request(id: String, Request)
   case cancel(id: String)
+  /// A request that the app won't carry. The page has to hear that, or it waits forever.
+  case refused(id: String, status: Int)
   /// Opens the app's own list of paired machines.
   case machines
 
@@ -32,11 +34,18 @@ enum PageMessage: Equatable {
       guard let id = message.id else { return nil }
       self = .cancel(id: id)
     case "request":
-      guard let id = message.id, Bytes(base64URL: id)?.count == 16, let method = message.method,
-        Self.methods.contains(method), let path = message.path, path.hasPrefix("/v1/"),
-        path.utf8.count <= Self.longestPath,
-        let content = Data(base64Encoded: message.body ?? ""), content.count <= Self.largestContent
-      else { return nil }
+      guard let id = message.id, Bytes(base64URL: id)?.count == 16 else { return nil }
+      guard let method = message.method, Self.methods.contains(method), let path = message.path,
+        path.hasPrefix("/v1/"), path.utf8.count <= Self.longestPath,
+        let content = Data(base64Encoded: message.body ?? "")
+      else {
+        self = .refused(id: id, status: 400)
+        return
+      }
+      guard content.count <= Self.largestContent else {
+        self = .refused(id: id, status: 413)
+        return
+      }
       let headers = (message.headers ?? [:]).filter { Self.headers.contains($0.key) }
       self = .request(
         id: id, Request(method: method, path: path, headers: headers, content: Bytes(content)))
@@ -64,5 +73,9 @@ struct PageAnswer: Encodable {
     case .ended: type = "part"
     case .lost: type = "cancel"
     }
+  }
+
+  init(refusing id: String, status: Int) {
+    (type, self.id, self.status, headers) = ("response", id, status, [:])
   }
 }

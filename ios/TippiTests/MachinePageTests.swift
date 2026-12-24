@@ -105,6 +105,16 @@ import WebKit
     #expect(heard[2]["more"] == nil)
   }
 
+  @Test func thePageHearsThatARequestIsTooLarge() async throws {
+    let id = Bytes(repeating: 4, count: 16).base64URL
+    try await js(
+      "ask({ type: 'request', id: '\(id)', method: 'POST', path: '/v1/x', body: 'AAAA'.repeat(400000) })")
+    let heard = try await heard(1).first as? [String: Any]
+    #expect(heard?["id"] as? String == id)
+    #expect(heard?["status"] as? Int == 413)
+    #expect(heard?["more"] == nil)
+  }
+
   @Test func filesHaveTheirPolicyAndImagesComeFromTheMachine() async throws {
     #expect(
       try await js("(await fetch('/')).headers.get('content-security-policy')") as? String
@@ -140,6 +150,23 @@ import WebKit
     try await Task.sleep(for: .milliseconds(300))
     #expect(page.view.url == MachinePage.address)
     #expect(try await js("document.title") as? String == "page")
+  }
+
+  @Test func backOnScreenItTriesAgainOrLooksForANewerVersion() async throws {
+    // Nothing saved, and the machine can't be asked.
+    bench.phone.isOnScreen = false
+    let new = MachinePage(
+      mac.id, on: bench.phone,
+      storage: WebStorage(in: URL.temporaryDirectory.appending(path: UUID().uuidString)))
+    await new.open()
+    #expect(new.state == .unreachable)
+    bench.phone.isOnScreen = true
+    await new.refresh()
+    #expect(new.state == .open)
+    let asked = paths.count { $0 == SavedUI.listPath }
+    await new.refresh()
+    #expect(new.state == .open)
+    #expect(paths.count { $0 == SavedUI.listPath } == asked + 1)
   }
 
   @Test func leavingThePageEndsWhatItWaitedFor() async throws {

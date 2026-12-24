@@ -33,13 +33,25 @@ import Testing
   @Test(arguments: [
     ["path": "/"], ["path": "/index.html"], ["path": "https://example.com/v1/x"], ["path": "/v1"],
     ["path": "/v1/" + String(repeating: "x", count: 8192)], ["method": "CONNECT"], ["method": "get"],
-    ["id": "short"], ["id": "!"], ["body": "not base64!"], ["type": "keys"], ["type": ""],
-    ["body": Data(count: 1024 * 1024 + 1).base64EncodedString()],
+    ["body": "not base64!"],
   ])
-  func anythingElseIsRefused(fields: [String: String]) throws {
+  func aRequestTheAppWillNotCarryIsRefused(fields: [String: String]) throws {
+    #expect(try message(fields) == .refused(id: Self.id, status: 400))
+  }
+
+  @Test func aRequestCanBeAMegabyteAndNoMore() throws {
+    let content = Data(count: 1024 * 1024)
+    let largest = try message(["body": content.base64EncodedString()])
+    #expect(largest == .request(id: Self.id, Request(path: "/v1/x", content: Bytes(content))))
+    let larger = try message(["body": (content + [0]).base64EncodedString()])
+    #expect(larger == .refused(id: Self.id, status: 413))
+  }
+
+  @Test(arguments: [["id": "short"], ["id": "!"], ["type": "keys"], ["type": ""]])
+  func anythingElseIsIgnored(fields: [String: String]) throws {
     #expect(try message(fields) == nil)
   }
 
   @Test(arguments: ["", "null", "[]", #"{"type":"cancel"}"#, #"{"type":"request"}"#])
-  func whatIsNoMessageIsRefused(text: String) { #expect(PageMessage(text) == nil) }
+  func whatIsNoMessageIsIgnored(text: String) { #expect(PageMessage(text) == nil) }
 }

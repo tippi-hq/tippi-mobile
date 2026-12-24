@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct TippiApp: App {
+  @UIApplicationDelegateAdaptor private var delegate: AppDelegate
   @Environment(\.scenePhase) private var scenePhase
   /// Nil if the Keychain can't be read. Starting over instead would lose every pairing.
   @State private var phone: Phone?
@@ -12,7 +13,7 @@ struct TippiApp: App {
     WindowGroup {
       Group {
         if let phone {
-          RootView(phone: phone)
+          RootView(phone: phone, iconMenu: .shared)
         } else {
           ContentUnavailableView(
             "tippi can't read its keys", systemImage: "key.slash",

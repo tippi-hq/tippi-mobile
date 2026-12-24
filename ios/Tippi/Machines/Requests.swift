@@ -137,28 +137,37 @@ final class Requests {
 extension Phone {
   private static let largestDownload = 10 * 1024 * 1024
 
-  /// Reads one whole answer.
-  func download(_ path: String, from machine: DeviceID) async throws -> Data {
-    let content: Bytes = try await result { completion in
-      let download = Pending(completion)
-      var content: Bytes = []
-      var id: String?
-      let refuse = { [weak self] in
-        download.end(.failure(.refused))
-        if let id { self?.cancel(id) }
-      }
-      id = ask(Request(path: path), of: machine) { answer in
-        switch answer {
-        case .started(200, _): break
-        case .started: refuse()
-        case .content(let more):
-          content += more
-          if content.count > Self.largestDownload { refuse() }
-        case .ended: download.end(.success(content))
-        case .lost: download.end(.failure(.closed))
+  /// Reads one whole answer. Gives up when nothing of it comes for a while.
+  func download(
+    _ path: String, from machine: DeviceID, patience: Duration = .seconds(45)
+  ) async throws -> Data {
+    var id: String?
+    do {
+      let content: Bytes = try await result { completion in
+        let download = Pending(completion)
+        var content: Bytes = []
+        download.expire(after: patience)
+        id = ask(Request(path: path), of: machine) { answer in
+          switch answer {
+          case .started(200, _): download.expire(after: patience)
+          case .started: download.end(.failure(.refused))
+          case .content(let more):
+            content += more
+            if content.count > Self.largestDownload {
+              download.end(.failure(.refused))
+            } else {
+              download.expire(after: patience)
+            }
+          case .ended: download.end(.success(content))
+          case .lost: download.end(.failure(.closed))
+          }
         }
       }
+      return Data(content)
+    } catch {
+      // Nobody waits for the rest.
+      if let id { cancel(id) }
+      throw error
     }
-    return Data(content)
   }
 }

@@ -12,7 +12,10 @@ struct MachinePageView: View {
       // The page keeps clear of the edges itself, and makes room for the keyboard with the view.
       WebViewHost(page: page).ignoresSafeArea(.container)
     case .opening:
-      ProgressView("Connecting to \(machine.shownName)…")
+      VStack(spacing: 24) {
+        ProgressView("Connecting to \(machine.shownName)…")
+        Button("Paired machines", action: onMachines)
+      }
     case .unreachable:
       ContentUnavailableView {
         Label("Can't reach \(machine.shownName)", systemImage: "wifi.slash")
