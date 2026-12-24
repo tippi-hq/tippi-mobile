@@ -12,6 +12,9 @@ class FakeMachine {
     /** Messages it has decrypted. */
     val received = mutableListOf<Message?>()
 
+    /** What it says back to a message, once that has arrived. */
+    var reply: (Message) -> List<Message> = { emptyList() }
+
     /** The secret for connecting again, once paired. */
     var pairSecret: ByteArray? = null
         private set
@@ -44,11 +47,18 @@ class FakeMachine {
                     return relay.refuse(frame, "not_paired")
                 }
                 relay.ok(frame)
+                val count = received.size
                 answer(envelope, phone)?.let { relay.pass(it, id) }
+                if (received.size > count) received.last()?.let(reply)?.forEach { say(it, relay) }
                 return
             }
         }
         relay.ok(frame)
+    }
+
+    fun say(message: Message, relay: FakeRelay) {
+        val record = Record(Record.Type.Message, Primitives.random(16), message.encoded())
+        session?.seal(Envelope.Kind.Record, record.bytes)?.let { relay.pass(it, id) }
     }
 
     private fun answer(envelope: Envelope, phone: DeviceID): Envelope? = when (envelope.kind) {
