@@ -9,9 +9,12 @@ struct RootView: View {
   }
 
   let phone: Phone
+  let iconMenu: IconMenu
   private let storage = WebStorage()
   @State private var sheet: Sheet?
   @State private var page: MachinePage?
+  /// Until the app is on screen, the phone connects to nothing.
+  @State private var hasAppeared = false
   /// The machine whose web UI was open last.
   @AppStorage("machine") private var chosen = ""
 
@@ -41,8 +44,18 @@ struct RootView: View {
       case .pairing: PairingView(phone: phone).modifier(PairingQuestion(phone: phone))
       }
     }
-    .task(id: current?.id) { await openPage() }
-    .onChange(of: machines.map(\.id)) { before, now in
+    .task(id: hasAppeared ? current?.id : nil) { await openPage() }
+    .onChange(of: phone.isOnScreen, initial: true) {
+      guard phone.isOnScreen else { return }
+      if hasAppeared, let page { Task { await page.refresh() } }
+      hasAppeared = true
+    }
+    .onChange(of: iconMenu.wantsMachines, initial: true) {
+      if iconMenu.wantsMachines, !machines.isEmpty, sheet == nil { sheet = .machines }
+      iconMenu.wantsMachines = false
+    }
+    // At the start too, because what an open page used can't be deleted until the app starts again.
+    .onChange(of: machines.map(\.id), initial: true) { before, now in
       // The pairing screen is then the only one, and nothing is on top of it.
       if now.isEmpty { sheet = nil }
       if let new = now.first(where: { !before.contains($0) }) { chosen = new.text }
@@ -67,7 +80,7 @@ struct RootView: View {
   private func openPage() async {
     page?.forgetRequests()
     page = nil
-    guard let current else { return }
+    guard hasAppeared, let current else { return }
     let page = MachinePage(current.id, on: phone, storage: storage)
     page.onMachines = { sheet = .machines }
     self.page = page

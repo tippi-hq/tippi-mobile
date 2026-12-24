@@ -24,6 +24,7 @@ final class MachinePage: NSObject {
   @ObservationIgnored private let phone: Phone
   @ObservationIgnored private let saved: SavedUI
   @ObservationIgnored private var version: WebUI?
+  @ObservationIgnored private var isUpdating = false
   /// The page's own requests over the bridge: its IDs, and those on the link.
   @ObservationIgnored private var requests: [String: String] = [:]
   @ObservationIgnored private var loads: [ObjectIdentifier: Load] = [:]
@@ -31,6 +32,8 @@ final class MachinePage: NSObject {
   /// Something the web view loads by address: a file of the page, or an image from the machine.
   private struct Load {
     let task: any WKURLSchemeTask
+    /// A new task can get the key of one that has gone.
+    let id = UUID()
     var request: String?
   }
 
@@ -80,8 +83,24 @@ final class MachinePage: NSObject {
     }
     view.load(URLRequest(url: Self.address))
     state = .open
+    await update()
+  }
+
+  /// Tries again, or looks for a newer version, when the app is back on screen.
+  func refresh() async {
+    switch state {
+    case .opening: break
+    case .open: await update()
+    case .unreachable: await open()
+    }
+  }
+
+  private func update() async {
+    guard !isUpdating else { return }
+    isUpdating = true
     // Without the machine, the copy does until the next time.
     try? await saved.update()
+    isUpdating = false
   }
 
   /// Ends whatever the page still waits for.
@@ -112,6 +131,7 @@ final class MachinePage: NSObject {
       }
     case .cancel(let id):
       if let request = requests.removeValue(forKey: id) { phone.cancel(request) }
+    case .refused(let id, let status): tell(PageAnswer(refusing: id, status: status))
     case .machines: onMachines()
     case nil: break
     }
@@ -130,11 +150,12 @@ final class MachinePage: NSObject {
     guard let url = task.request.url, url.host() == Self.host, task.request.httpMethod == "GET"
     else { return task.didFailWithError(URLError(.unsupportedURL)) }
     let key = ObjectIdentifier(task)
-    loads[key] = Load(task: task)
+    let load = Load(task: task)
+    loads[key] = load
     if url.path().hasPrefix("/v1/") {
-      load(url, key)
+      self.load(url, key)
     } else {
-      Task { await loadFile(url.path(percentEncoded: false), url, key) }
+      Task { await loadFile(url.path(percentEncoded: false), url, key, load.id) }
     }
   }
 
@@ -145,9 +166,11 @@ final class MachinePage: NSObject {
     }
   }
 
-  private func loadFile(_ path: String, _ url: URL, _ key: ObjectIdentifier) async {
+  private func loadFile(_ path: String, _ url: URL, _ key: ObjectIdentifier, _ id: UUID) async {
     guard let version, let file = version.file(at: path) else { return respond(url, key, 404) }
-    guard let content = try? await saved.content(of: file) else {
+    let content = try? await saved.content(of: file)
+    guard loads[key]?.id == id else { return }
+    guard let content else {
       loads.removeValue(forKey: key)?.task.didFailWithError(URLError(.notConnectedToInternet))
       return
     }
@@ -208,7 +231,7 @@ extension MachinePage: WKNavigationDelegate, WKUIDelegate {
       return isPage || ["about", "blob", "data"].contains(url.scheme) ? .allow : .cancel
     }
     if isPage, !url.path().hasPrefix("/v1/") { return .allow }
-    // Only a tap may leave the app, not a script.
+    // The page's links open in the browser. A frame can't follow one here.
     if action.navigationType == .linkActivated { openOutside(url) }
     return .cancel
   }

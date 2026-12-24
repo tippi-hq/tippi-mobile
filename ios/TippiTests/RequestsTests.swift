@@ -191,6 +191,8 @@ import Testing
       case "/whole": return [start(200, content("a", more: true)), .part(id: id, number: 1, content("b"))]
       case "/cut": return [start(200, content("a", more: true)), .cancel(id: id)]
       case "/missing": return [start(404, content("no"))]
+      case "/silent": return []
+      case "/stops": return [start(200, content("a", more: true))]
       default:
         let part = Message.Part(content: Bytes(repeating: 0, count: 1024 * 1024), more: true)
         return [start(200, part)] + (1...10).map { .part(id: id, number: $0, part) }
@@ -200,7 +202,12 @@ import Testing
     for (path, error) in [("/cut", LinkError.closed), ("/missing", .refused), ("/endless", .refused)] {
       await #expect(throws: error) { try await phone.download(path, from: mac.id) }
     }
-    // The machine stops sending the one that was too large.
-    await bench.until { !cancelled.isEmpty }
+    for path in ["/silent", "/stops"] {
+      await #expect(throws: LinkError.timeout) {
+        try await phone.download(path, from: mac.id, patience: .milliseconds(200))
+      }
+    }
+    // The machine stops working on the ones that nobody waits for any more.
+    await bench.until { cancelled.count == 3 }
   }
 }

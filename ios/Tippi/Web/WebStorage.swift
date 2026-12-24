@@ -21,8 +21,10 @@ struct WebStorage {
     for folder in folders where !kept.contains(where: { $0.uuidString == folder }) {
       try? FileManager.default.removeItem(at: root.appending(path: folder))
     }
+    // WebKit crashes when this list is the first thing it is asked for. Making any store starts it.
+    _ = WKWebsiteDataStore.nonPersistent()
     for identifier in await WKWebsiteDataStore.allDataStoreIdentifiers where !kept.contains(identifier) {
-      // It fails while a page still uses it. The next time the app starts, none does.
+      // It fails while a page still uses it. When the app starts again, none does.
       try? await WKWebsiteDataStore.remove(forIdentifier: identifier)
     }
   }
