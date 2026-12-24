@@ -48,7 +48,9 @@ class SystemBoard(private val context: Context) : NoticeBoard {
 
     private fun show(id: String, channel: String, open: Intent, fill: Notification.Builder.() -> Unit) {
         // Without an identifier of its own, Android would take the intents of two notices for the same one.
-        val tap = PendingIntent.getActivity(context, 0, open.setIdentifier(id), PendingIntent.FLAG_IMMUTABLE)
+        // A new notice can have the ID of an old one, and lead elsewhere.
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val tap = PendingIntent.getActivity(context, 0, open.setIdentifier(id), flags)
         val notification = Notification.Builder(context, channel).setSmallIcon(R.drawable.notice)
             .setContentIntent(tap).setAutoCancel(true).apply(fill).build()
         // Does nothing if the user doesn't allow it.
