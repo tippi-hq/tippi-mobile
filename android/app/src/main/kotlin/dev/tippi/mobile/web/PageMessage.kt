@@ -30,6 +30,9 @@ sealed interface PageMessage {
 
     /** Opens the app's own list of paired machines. */
     data object Machines : PageMessage
+
+    /** Something of the page is on screen. The app's own script says so, not the web UI. */
+    data object Drawn : PageMessage
     data class Notifications(val id: String, val ask: AboutNotifications) : PageMessage
 
     /** What the page wants to know or do about notifications. */
@@ -80,6 +83,7 @@ sealed interface PageMessage {
             val message = read(text) ?: return null
             return when (message.type) {
                 "machines" -> Machines
+                "drawn" -> Drawn
                 "notifications" -> {
                     val ask = AboutNotifications.entries.find { it.text == message.ask } ?: return null
                     message.id?.let { Notifications(it, ask) }
