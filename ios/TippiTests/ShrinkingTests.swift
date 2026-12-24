@@ -63,11 +63,25 @@ import UniformTypeIdentifiers
   }
 
   @Test func whatIsNoPhotoStaysAsItIs() async throws {
-    // iOS could read all of these as a picture.
-    let picture = try photo(.png, width: 20, height: 20).url
-    for type in [UTType.gif, .svg, try #require(UTType("com.adobe.photoshop-image")), .pdf, .zip] {
-      let file = LocalFile(url: picture, name: "a", type: type)
-      #expect(try await file.shrunk(in: folder).url == file.url)
+    let svg = try LocalFile.place(for: "a.svg", in: folder)
+    try Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8).write(to: svg)
+    let photoshop = try #require(UTType("com.adobe.photoshop-image"))
+    // iOS could read these as a picture.
+    let places = try [svg, photo(.gif, width: 20, height: 20).url, photo(photoshop, width: 20, height: 20).url]
+    for place in places {
+      for type in [UTType.gif, .jpeg, .pdf] {
+        let file = LocalFile(url: place, name: "a", type: type)
+        #expect(try await file.shrunk(in: folder).url == file.url)
+      }
+    }
+  }
+
+  @Test func aPhotoByAnotherNameSaysNothingOfThePlaceEither() async throws {
+    for type in [UTType.data, .pdf, .gif] {
+      let original = try photo(.jpeg, width: 300, height: 200)
+      let small = try await LocalFile(url: original.url, name: "a", type: type).shrunk(in: folder)
+      #expect(small.type == .jpeg)
+      #expect(try properties(small)[kCGImagePropertyGPSDictionary] == nil)
     }
   }
 
