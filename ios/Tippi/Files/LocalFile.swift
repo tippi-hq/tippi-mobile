@@ -36,7 +36,7 @@ struct LocalFile: Sendable {
   static func safe(_ name: String) -> String {
     // Not by character: a slash with an accent on it is another character, but still a slash.
     var safe = String.UnicodeScalarView(
-      name.unicodeScalars.map { $0 == "/" || $0 == ":" || Self.isControl($0) ? "_" : $0 })
+      name.unicodeScalars.suffix(200).map { $0 == "/" || $0 == ":" || Self.isControl($0) ? "_" : $0 })
     // iOS allows 255 bytes. The end says what kind of file it is.
     while String(safe).utf8.count > 200 { safe.removeFirst() }
     while safe.first == "." { safe.removeFirst() }

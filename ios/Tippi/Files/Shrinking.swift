@@ -11,9 +11,10 @@ extension LocalFile {
 
   /// A smaller copy in `folder`, or the file itself if it is neither a photo nor a video.
   func shrunk(in folder: URL) async throws -> LocalFile {
-    let isPhoto = Self.photos.contains { type.conforms(to: $0) }
-    // The name alone says little: `.ts` is a kind of video, and also TypeScript.
-    guard isPhoto ? isReadablePhoto : await isReadableVideo else { return self }
+    // What the other app calls it says little: `.ts` is a kind of video, and also TypeScript. And a photo by
+    // another name says where it was taken too.
+    let isPhoto = isPhoto
+    if !isPhoto { guard await isReadableVideo else { return self } }
     let small = try place(as: isPhoto ? .jpeg : .mpeg4Movie, in: folder)
     do {
       if isPhoto { try shrinkPhoto(to: small.url) } else { try await shrinkVideo(to: small.url) }
@@ -24,8 +25,11 @@ extension LocalFile {
     }
   }
 
-  private var isReadablePhoto: Bool {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+  private var isPhoto: Bool {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
+      Self.photos.contains(where: { type.conforms(to: $0) })
+    else { return false }
     return CGImageSourceCreateImageAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil) != nil
   }
 
