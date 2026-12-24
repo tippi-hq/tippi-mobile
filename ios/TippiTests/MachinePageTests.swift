@@ -53,9 +53,7 @@ import WebKit
     bench = try PhoneBench()
     bench.serve(mac)
     let content = Bytes(Self.html.utf8)
-    let file = WebUI.File(
-      path: "/index.html", type: "text/html", size: content.count,
-      sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined())
+    let file = Self.file("/index.html", content)
     let list = Bytes(try JSONEncoder().encode(WebUI(policy: Self.policy, files: [file])))
     mac.reply = { message in
       guard case .request(let id, _, let path, _, _) = message else { return [] }
@@ -76,6 +74,12 @@ import WebKit
     page = MachinePage(mac.id, on: bench.phone, storage: WebStorage(in: folder))
     await page.open()
     while try await js("document.title") as? String != "page" { try await Task.sleep(for: .milliseconds(20)) }
+  }
+
+  private static func file(_ path: String, _ content: Bytes) -> WebUI.File {
+    WebUI.File(
+      path: path, type: path.hasSuffix(".js") ? "text/javascript" : "text/html", size: content.count,
+      sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined())
   }
 
   @discardableResult
@@ -147,7 +151,7 @@ import WebKit
     #expect(!paths.contains("/v1/stolen"))
   }
 
-  @Test(arguments: ["https://example.com/", "/v1/live", "tippi-app://other/", "data:text/html,x"])
+  @Test(arguments: ["https://example.com/", "/v1/live", "/src/main.ts", "tippi-app://other/", "data:text/html,x"])
   func nothingElseTakesThePagesPlace(address: String) async throws {
     try await js("void (location.href = '\(address)')")
     try await Task.sleep(for: .milliseconds(300))
@@ -182,6 +186,33 @@ import WebKit
     await page.refresh()
     #expect(page.state == .open)
     while try await js("document.title") as? String != "page" { try await Task.sleep(for: .milliseconds(20)) }
+  }
+
+  /// The app leaves the screen while the page opens for the first time.
+  @Test func aPageThatLacksAPartIsOpenedAgain() async throws {
+    let files = [
+      "/index.html": Bytes("<script src='/app.js'></script>".utf8), "/app.js": Bytes("document.title = 1".utf8),
+    ]
+    let list = WebUI(policy: Self.policy, files: files.map { Self.file($0, $1) })
+    var isSilent = true
+    mac.reply = {
+      guard case .request(let id, _, let path, _, _) = $0, !(isSilent && path == "/app.js") else { return [] }
+      let content = files[path] ?? (try? JSONEncoder().encode(list)).map(Bytes.init) ?? []
+      return [.response(id: id, status: 200, headers: [:], .init(content: content))]
+    }
+    let new = MachinePage(
+      mac.id, on: bench.phone,
+      storage: WebStorage(in: URL.temporaryDirectory.appending(path: UUID().uuidString)))
+    let opening = Task { await new.open() }
+    await bench.until { paths.contains("/app.js") }
+    bench.phone.isOnScreen = false
+    await bench.until { new.state == .unreachable }
+    await opening.value
+    isSilent = false
+    bench.phone.isOnScreen = true
+    await new.refresh()
+    #expect(new.state == .open)
+    await bench.until { new.view.title == "1" }
   }
 
   /// WebKit scrolls it for the keyboard, and taps then land beside what is under the finger.
