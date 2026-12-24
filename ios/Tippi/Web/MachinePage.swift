@@ -175,11 +175,15 @@ final class MachinePage: NSObject {
     guard loads[key]?.id == id else { return }
     guard let content else {
       loads.removeValue(forKey: key)?.task.didFailWithError(URLError(.notConnectedToInternet))
+      // Nothing in the app leads away from a page that is empty, or that lacks a part.
+      if view.isLoading { state = .unreachable }
       return
     }
     let headers = [
       "content-type": file.type, "content-security-policy": version.policy,
       "x-content-type-options": "nosniff", "cache-control": "no-store",
+      // Websites that a page takes images from needn't know where it is.
+      "referrer-policy": "no-referrer",
     ]
     respond(url, key, 200, headers, content)
   }
@@ -233,7 +237,11 @@ extension MachinePage: WKNavigationDelegate, WKUIDelegate {
       // Frames show previews, and never a website.
       return isPage || ["about", "blob", "data"].contains(url.scheme) ? .allow : .cancel
     }
-    if isPage, !url.path().hasPrefix("/v1/") { return .allow }
+    if isPage {
+      // A link to anything else would leave an error where the page was.
+      return version?.file(at: url.path(percentEncoded: false)) == nil || url.path().hasPrefix("/v1/")
+        ? .cancel : .allow
+    }
     // The page's links open in the browser. A frame can't follow one here.
     if action.navigationType == .linkActivated { openOutside(url) }
     return .cancel
@@ -241,13 +249,6 @@ extension MachinePage: WKNavigationDelegate, WKUIDelegate {
 
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
     forgetRequests()
-  }
-
-  func webView(
-    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
-  ) {
-    // Its first file is missing, and nothing in the app leads away from an empty page.
-    if (error as? URLError)?.code == .notConnectedToInternet { state = .unreachable }
   }
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
