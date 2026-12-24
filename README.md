@@ -3,8 +3,8 @@
 The iPhone and Android apps for [tippi](https://tippi.dev). They let you follow and steer your agents
 from your phone. The agents themselves run on your computer or your own server.
 
-**Status: just started.** Both apps open on their first screen and can't pair yet. See
-[`docs/roadmap.md`](docs/roadmap.md).
+**Status: just started.** The iPhone app can pair with a computer or server, and do nothing else yet.
+See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## How it works
 
