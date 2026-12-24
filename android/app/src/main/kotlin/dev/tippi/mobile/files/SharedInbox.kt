@@ -7,9 +7,8 @@ import androidx.core.content.IntentCompat
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /** What other apps have shared with tippi. It stays until the page has put it in a chat, or the app is closed. */
 class SharedInbox(private val context: Context, private val scope: CoroutineScope, private val files: PickedFiles) {
@@ -27,13 +26,13 @@ class SharedInbox(private val context: Context, private val scope: CoroutineScop
     private val ready = mutableListOf<Share>()
     private var preparing = 0
 
-    /** One after the other, so that what was shared first comes first. */
-    private val turn = Mutex()
+    /** They are made smaller one after the other, so that what was shared first comes first. */
+    private var last: Job? = null
 
     /** Called when there is something new for the page to ask for. */
     var onChange: () -> Unit = {}
 
-    /** Takes what another app shares. Copies it at once, because this app may not read it for long. */
+    /** Takes what another app shares. Copies all of it at once, because this app may not read it for long. */
     fun receive(intent: Intent) {
         val (uris, text) = try {
             contents(intent)
@@ -44,19 +43,27 @@ class SharedInbox(private val context: Context, private val scope: CoroutineScop
         if (uris.isEmpty() && text.isEmpty()) return
         preparing += 1
         onChange()
-        scope.launch {
-            turn.withLock {
-                val smaller = mutableListOf<LocalFile>()
-                val unreadable = mutableListOf<String>()
-                for (uri in uris) {
-                    try {
-                        smaller += prepare(uri)
-                    } catch (_: IOException) {
-                        unreadable += uri.lastPathSegment.orEmpty().substringAfterLast('/').take(LONGEST_NAME)
-                    }
+        val before = last
+        last = scope.launch {
+            val unreadable = uris.drop(MOST_FILES).map(::shortNameOf).toMutableList()
+            val copies = uris.take(MOST_FILES).mapNotNull { uri ->
+                try {
+                    context.copyIn(uri, files.folder)
+                } catch (_: IOException) {
+                    unreadable += shortNameOf(uri)
+                    null
                 }
-                ready += Share(smaller, text, unreadable)
             }
+            before?.join()
+            val smaller = copies.mapNotNull { copy ->
+                try {
+                    shrink(copy)
+                } catch (_: IOException) {
+                    unreadable += copy.name.take(LONGEST_NAME)
+                    null
+                }
+            }
+            ready += Share(smaller, text, unreadable)
             preparing -= 1
             onChange()
         }
@@ -67,18 +74,23 @@ class SharedInbox(private val context: Context, private val scope: CoroutineScop
             Intent.ACTION_SEND ->
                 listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE ->
-                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                    .orEmpty().filterNotNull()
+                // Before Android 13 the list can hold anything.
+                (IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) as List<*>?)
+                    .orEmpty().filterIsInstance<Uri>()
             else -> return emptyList<Uri>() to ""
         }
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
-        return uris.take(MOST_FILES) to text.take(LONGEST_TEXT)
+        return uris to text.take(LONGEST_TEXT)
     }
 
-    private suspend fun prepare(uri: Uri): LocalFile {
-        val copy = context.copyIn(uri, files.folder)
+    private fun shortNameOf(uri: Uri) = uri.lastPathSegment.orEmpty().substringAfterLast('/').take(LONGEST_NAME)
+
+    private suspend fun shrink(copy: LocalFile): LocalFile {
         try {
-            return copy.shrunk(files.folder, context).also { if (it !== copy) copy.delete() }
+            val smaller = copy.shrunk(files.folder, context)
+            if (smaller !== copy) copy.delete()
+            if (smaller.file.length() > PickedFiles.LARGEST) smaller.empty()
+            return smaller
         } catch (failure: IOException) {
             copy.delete()
             throw failure

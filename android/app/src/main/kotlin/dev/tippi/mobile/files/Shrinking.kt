@@ -33,12 +33,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 private const val MOST_PIXELS = 2000
+/** Some kinds can only be read whole, and no camera makes larger ones. */
+private const val MOST_DECODED = 250_000_000L
 private const val VIDEO_LINES = 720
 private const val JPEG_QUALITY = 80
 
 /** Others lose something as a photo: a GIF its movement, a drawing its layers. */
 private val PHOTOS = setOf(
     "image/jpeg", "image/png", "image/heic", "image/heif", "image/webp", "image/bmp", "image/x-ms-bmp",
+    // What Android calls every camera's raw photos.
     "image/x-adobe-dng")
 
 /**
@@ -46,10 +49,10 @@ private val PHOTOS = setOf(
  * nor a video. That also leaves out where they were taken. Throws an `IOException` for one that is broken.
  */
 suspend fun LocalFile.shrunk(folder: File, context: Context): LocalFile {
-    val isPhoto = type in PHOTOS
-    // The type alone says little: `.ts` is a kind of video, and also TypeScript.
-    val lines = withContext(Dispatchers.IO) { if (type.startsWith("video/")) shortSide(file) else null }
-    if (lines == null && !(isPhoto && withContext(Dispatchers.IO) { isReadablePhoto(file) })) return this
+    // What the other app calls it says little, and a photo by another name says where it was taken too.
+    val isPhoto = withContext(Dispatchers.IO) { isPhoto(file) }
+    val lines = if (isPhoto) null else withContext(Dispatchers.IO) { shortSide(file) }
+    if (!isPhoto && lines == null) return this
     val name = name.substringBeforeLast('.') + if (isPhoto) ".jpg" else ".mp4"
     val small = LocalFile(LocalFile.place(name, folder), name, if (isPhoto) "image/jpeg" else MimeTypes.VIDEO_MP4)
     try {
@@ -62,16 +65,17 @@ suspend fun LocalFile.shrunk(folder: File, context: Context): LocalFile {
     }
 }
 
-private fun isReadablePhoto(file: File): Boolean {
+private fun isPhoto(file: File): Boolean {
     val about = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, about)
-    return about.outWidth > 0
+    return about.outMimeType in PHOTOS
 }
 
 private fun shrinkPhoto(from: File, to: File) {
     // It turns the photo upright by itself.
     val photo = ImageDecoder.decodeBitmap(ImageDecoder.createSource(from)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        if (info.size.width.toLong() * info.size.height > MOST_DECODED) throw IOException()
         val longest = maxOf(info.size.width, info.size.height)
         if (longest > MOST_PIXELS) {
             decoder.setTargetSize(

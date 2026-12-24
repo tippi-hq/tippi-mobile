@@ -9,6 +9,8 @@ import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** What the user picked. Files that couldn't be read are only named. */
@@ -35,6 +37,8 @@ class PageFiles(
     enum class Status(val text: String) {
         Done("done"), Cancelled("cancelled"), TooLarge("too-large"), Failed("failed")
     }
+
+    private val turn = Mutex()
 
     /** What the user picked, none if they changed their mind. Photos and videos are shrunk, unless [original]. */
     suspend fun pick(source: PageMessage.Source, original: Boolean): List<PhoneFile> {
@@ -68,6 +72,11 @@ class PageFiles(
     /** Opens or saves a file of the machine's. */
     suspend fun hand(path: String, name: String, ask: PageMessage.AboutFile): Status {
         if (!isInProject(path)) return Status.Failed
+        // One after the other, so that a page can't fill the phone with them.
+        return turn.withLock { handNow(path, name, ask) }
+    }
+
+    private suspend fun handNow(path: String, name: String, ask: PageMessage.AboutFile): Status {
         var file: LocalFile? = null
         // Another app may still be reading what was opened, so that stays until the next start.
         var isInUse = false
@@ -81,7 +90,7 @@ class PageFiles(
                     if (isInUse) Status.Done else Status.Failed
                 }
                 PageMessage.AboutFile.Save -> {
-                    // Whoever has seen the system's dialog gets the file, also if the page is gone by then.
+                    // Whoever has chosen a place gets the file, also if the page was loaded again by then.
                     val isSaved = withContext(NonCancellable) { screen.save(file) }
                     if (isSaved) Status.Done else Status.Cancelled
                 }

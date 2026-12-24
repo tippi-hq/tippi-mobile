@@ -100,6 +100,7 @@ class MachinePage(
 
     /** Says something to the page as it is now, once that has said something. */
     private var tell: (String) -> Unit = {}
+    private val onShared = { tell(SHARED) }
     private var isLoading = false
     private var isUpdating = false
 
@@ -108,7 +109,7 @@ class MachinePage(
 
     /** Opens the page, from the saved copy if there is one. Then looks for a newer version. */
     suspend fun open() {
-        inbox.onChange = { tell(SHARED) }
+        inbox.onChange = onShared
         // The feature can only be looked for if there is a web view.
         if (webViewVersion < maxOf(oldestWebView, 1) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
@@ -149,6 +150,8 @@ class MachinePage(
     /** Ends the page and whatever it still waits for. */
     fun close() {
         forgetRequests()
+        // The next page may have opened already.
+        if (inbox.onChange === onShared) inbox.onChange = {}
         loads.end()
         view?.destroy()
         view = null
