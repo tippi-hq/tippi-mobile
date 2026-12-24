@@ -53,6 +53,13 @@ fun MachinePageView(page: MachinePage, machine: Machine, onMachines: () -> Unit)
                 WordButton(stringResource(R.string.page_try_again)) { page.retry() }
                 WordButton(stringResource(R.string.machines_shortcut), onClick = onMachines)
             }
+            MachinePage.State.Unanswered -> Problem(
+                stringResource(R.string.page_unanswered, machine.shownName),
+                stringResource(R.string.page_unanswered_detail),
+            ) {
+                WordButton(stringResource(R.string.page_try_again)) { page.retry() }
+                WordButton(stringResource(R.string.machines_shortcut), onClick = onMachines)
+            }
             MachinePage.State.NeedsWebView -> Problem(
                 stringResource(R.string.page_needs_web_view),
                 stringResource(R.string.page_needs_web_view_detail),

@@ -138,8 +138,9 @@ actor SavedUI {
   }
 
   private func latest() async throws -> WebUI {
-    let version = try JSONDecoder().decode(WebUI.self, from: try await fetch(Self.listPath))
-    guard version.isAcceptable else { throw LinkError.refused }
+    let answer = try await fetch(Self.listPath)
+    guard let version = try? JSONDecoder().decode(WebUI.self, from: answer), version.isAcceptable
+    else { throw LinkError.refused }
     return version
   }
 
