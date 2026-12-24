@@ -113,6 +113,9 @@ import WebKit
     #expect(heard?["id"] as? String == id)
     #expect(heard?["status"] as? Int == 413)
     #expect(heard?["more"] == nil)
+    let body = Data(base64Encoded: try #require(heard?["body"] as? String))
+    let answer = try JSONDecoder().decode([String: String].self, from: try #require(body))
+    #expect(answer == ["error": "The request is too large"])
   }
 
   @Test func filesHaveTheirPolicyAndImagesComeFromTheMachine() async throws {
@@ -167,6 +170,18 @@ import WebKit
     await new.refresh()
     #expect(new.state == .open)
     #expect(paths.count { $0 == SavedUI.listPath } == asked + 1)
+  }
+
+  @Test func aPageThatCannotBeReadIsNotLeftEmpty() async throws {
+    let files = WebStorage(in: folder).folder(for: mac.id).appending(path: "files")
+    try FileManager.default.removeItem(at: files)
+    bench.phone.isOnScreen = false
+    page.view.reload()
+    await bench.until { page.state == .unreachable }
+    bench.phone.isOnScreen = true
+    await page.refresh()
+    #expect(page.state == .open)
+    while try await js("document.title") as? String != "page" { try await Task.sleep(for: .milliseconds(20)) }
   }
 
   /// WebKit scrolls it for the keyboard, and taps then land beside what is under the finger.

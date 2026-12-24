@@ -243,6 +243,13 @@ extension MachinePage: WKNavigationDelegate, WKUIDelegate {
     forgetRequests()
   }
 
+  func webView(
+    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
+  ) {
+    // Its first file is missing, and nothing in the app leads away from an empty page.
+    if (error as? URLError)?.code == .notConnectedToInternet { state = .unreachable }
+  }
+
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
 
   func webView(

@@ -162,6 +162,17 @@ import Testing
     #expect(log.answers == [.lost])
   }
 
+  @Test func unpairingOneMachineOfSeveralEndsItsRequests() async throws {
+    let log = Log()
+    _ = ask(into: log)
+    await bench.until { asked.count == 1 }
+    // The connection stays, for this one.
+    let relay = try bench.address()
+    try bench.machines.save(Bytes(repeating: 1, count: 32), for: FakeRelay.stranger, through: relay)
+    try phone.unpair(try #require(bench.machines.all.first { $0.id == mac.id }))
+    #expect(log.answers == [.lost])
+  }
+
   @Test(arguments: [LinkError.offline, .sessionLost])
   func whatAMachineStillOwedIsLostOnceItIsGone(error: LinkError) async {
     let requests = Requests()
