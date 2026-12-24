@@ -64,6 +64,7 @@ final class MachinePage: NSObject {
     view.navigationDelegate = self
     view.uiDelegate = self
     view.scrollView.contentInsetAdjustmentBehavior = .never
+    view.scrollView.delegate = self
     // Each screen of the page is a step in its history, so the swipe goes back from one.
     view.allowsBackForwardNavigationGestures = true
     view.isOpaque = false
@@ -98,6 +99,8 @@ final class MachinePage: NSObject {
   private func update() async {
     guard !isUpdating else { return }
     isUpdating = true
+    // The relay carries only so many messages a second, and the page needs its own files first.
+    while view.isLoading, (try? await Task.sleep(for: .milliseconds(100))) != nil {}
     // Without the machine, the copy does until the next time.
     try? await saved.update()
     isUpdating = false
@@ -254,6 +257,14 @@ extension MachinePage: WKNavigationDelegate, WKUIDelegate {
   private func openOutside(_ url: URL) {
     guard ["https", "http", "mailto"].contains(url.scheme) else { return }
     UIApplication.shared.open(url)
+  }
+}
+
+extension MachinePage: UIScrollViewDelegate {
+  /// The page scrolls inside itself, and the view makes room for the keyboard. WebKit scrolls the whole
+  /// page for it as well, and then takes taps in the wrong place.
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    if scrollView.contentOffset != .zero { scrollView.contentOffset = .zero }
   }
 }
 

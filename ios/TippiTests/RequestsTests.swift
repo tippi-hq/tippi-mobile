@@ -162,6 +162,22 @@ import Testing
     #expect(log.answers == [.lost])
   }
 
+  @Test(arguments: [LinkError.offline, .sessionLost])
+  func whatAMachineStillOwedIsLostOnceItIsGone(error: LinkError) async {
+    let requests = Requests()
+    let logs = [Log(), Log()]
+    let id = requests.ask(
+      Request(path: "/"), of: mac.id,
+      over: { try await Task.sleep(for: .seconds(3600)); throw LinkError.closed }
+    ) { logs[0].answers.append($0) }
+    _ = requests.receive(.response(id: id, status: 200, headers: [:], .init(more: true)), from: mac.id)
+    _ = requests.ask(Request(path: "/"), of: mac.id, over: { throw error }) {
+      logs[1].answers.append($0)
+    }
+    await bench.until { logs.allSatisfy(\.isOver) }
+    #expect(logs.map(\.answers.last) == [.lost, .lost])
+  }
+
   @Test func aSilentMachineIsGivenUpOn() async throws {
     let requests = Requests(silenceLimit: .milliseconds(200))
     let logs = [Log(), Log()]

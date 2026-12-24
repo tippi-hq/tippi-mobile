@@ -55,6 +55,9 @@ final class Requests {
           guard open[id] != nil else { return }
           try await link.send(message.encoded(), to: machine)
         }
+      } catch LinkError.offline, LinkError.sessionLost {
+        // The machine is gone or has restarted, so the rest won't be answered either.
+        lose(machine)
       } catch {
         end(id, .lost)
       }
