@@ -9,6 +9,7 @@ import dev.tippi.mobile.machines.Answer
 import dev.tippi.mobile.machines.Request as MachineRequest
 import dev.tippi.mobile.machines.base64
 import dev.tippi.mobile.machines.fromBase64
+import dev.tippi.mobile.push.Notices
 import org.json.JSONObject
 
 /**
@@ -24,6 +25,12 @@ sealed interface PageMessage {
 
     /** Opens the app's own list of paired machines. */
     data object Machines : PageMessage
+    data class Notifications(val id: String, val ask: AboutNotifications) : PageMessage
+
+    /** What the page wants to know or do about notifications. */
+    enum class AboutNotifications(val text: String) {
+        Permission("permission"), Request("request"), Settings("settings")
+    }
 
     companion object {
         private val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE")
@@ -38,6 +45,7 @@ sealed interface PageMessage {
             var path: String? = null
             var headers = emptyMap<String, String>()
             var body = ""
+            var ask: String? = null
         }
 
         /** Returns null for anything the page may not ask for. */
@@ -45,6 +53,10 @@ sealed interface PageMessage {
             val message = read(text) ?: return null
             return when (message.type) {
                 "machines" -> Machines
+                "notifications" -> {
+                    val ask = AboutNotifications.entries.find { it.text == message.ask } ?: return null
+                    message.id?.let { Notifications(it, ask) }
+                }
                 "cancel" -> message.id?.let(::Cancel)
                 "request" -> request(message)
                 else -> null
@@ -72,6 +84,7 @@ sealed interface PageMessage {
                         "path" -> path = text()
                         "headers" -> headers = texts()
                         "body" -> body = text()
+                        "ask" -> ask = text()
                         else -> skipValue()
                     }
                 }
@@ -100,3 +113,8 @@ fun Answer.toPage(id: String): String {
     }
     return answer.toString()
 }
+
+/** What the app says to the page about notifications. */
+fun Notices.Permission.toPage(asked: PageMessage.Notifications): String = JSONObject()
+    .put("type", "notifications").put("id", asked.id).put("ask", asked.ask.text)
+    .put("permission", name.lowercase()).toString()
