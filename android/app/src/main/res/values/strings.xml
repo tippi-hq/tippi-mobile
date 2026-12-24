@@ -15,7 +15,7 @@
     <string name="pairing_question">Pair with this machine?</string>
     <string name="pairing_question_detail">Only pair if you made this code yourself, on your own Mac or server. It connects through %1$s.</string>
     <string name="cancel">Cancel</string>
-    <string name="pairing_not_a_code">That isn\'t a pairing code. It has 10 letters and numbers, like K7QM4X-10TP.</string>
+    <string name="pairing_not_a_code">That isn\'t a pairing code. It has 10 letters, like KQOMX-WITPB.</string>
     <string name="pairing_not_tippi">That QR code isn\'t from tippi.</string>
     <string name="pairing_expired">That code has expired or was already used. Make a new one on your Mac or server.</string>
     <string name="pairing_wrong">That code wasn\'t right, and each one can be tried only once. Make a new one on your Mac or server.</string>
@@ -24,6 +24,7 @@
     <string name="pairing_other_relay">That code is for another relay. This phone can only use the one its other machines are on.</string>
     <string name="pairing_too_many_machines">This phone or that machine is paired with too many others. Unpair one first.</string>
     <string name="pairing_too_many_tries">Too many codes tried. Wait a minute, then try again.</string>
+    <string name="pairing_scan_instead">If you use your own relay, scan the QR code instead.</string>
     <string name="pairing_not_saved">This phone couldn\'t save the pairing. Restart it, then try again.</string>
     <string name="pairing_failed">Pairing didn\'t work. Make a new code and try again.</string>
     <string name="machines_title">Paired</string>

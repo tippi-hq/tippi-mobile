@@ -163,7 +163,24 @@ class TypedCodeTest {
         }
         for (text in vectors.texts("notCodes")) assertNull(text, PairingCode.parse(text))
         // The sign for kelvin looks like a K, and some ways to change case make it one.
-        assertNull(TypedCode.parse("\u212A7QM4X-10TP"))
+        assertNull(TypedCode.parse("\u212AQOMX-WITPB"))
+    }
+
+    @Test
+    fun theDashIsAddedWhileTyping() {
+        val typed = listOf(
+            listOf("KQOm", "KQO", "KQOM"), listOf("KQOMx", "KQOM", "KQOMX-"),
+            listOf("KQOMX--", "KQOMX-", "KQOMX-"), listOf("KQOMX-w", "KQOMX-", "KQOMX-W"),
+            listOf("0", "", "O"), listOf("kqomx witpb", "", "KQOMX-WITPB"),
+            // Deleting, with the dash and the letter before it going together.
+            listOf("KQOMX-", "KQOMX-W", "KQOMX-"), listOf("KQOMX", "KQOMX-", "KQOM"),
+            listOf("KQO", "KQOM", "KQO"),
+            // The dash stays where it is after a change in the middle.
+            listOf("KQMX-WI", "KQOMX-WI", "KQMX-WI"), listOf("KQoMX-WI", "KQMX-WI", "KQOMX-WI"),
+            // What can't become a code is left alone.
+            listOf("tippi://pair?v=1", "", "tippi://pair?v=1"),
+            listOf("KQOMX-WITPBC", "KQOMX-WITPB", "KQOMX-WITPBC"), listOf("KQOM8", "KQOM", "KQOM8"))
+        for ((text, before, shown) in typed) assertEquals(shown, TypedCode.whileTyping(text, before))
     }
 
     @Test

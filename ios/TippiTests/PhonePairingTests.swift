@@ -73,22 +73,28 @@ import Testing
     #expect(phone.pairing == .failed(.codeUnknown))
     try await bench.pair(mac, relay: "other.example.com")
     #expect(phone.pairing == .failed(.codeUnknown))
+    #expect(!phone.mayNeedToScan)
     #expect(bench.hosts == ["relay.example.com", "other.example.com"])
   }
 
   @Test func theFirstTypedCodeUsesTippisRelay() async throws {
     bench.refuse("find", as: "invite_invalid")
-    await phone.pair(with: try #require(PairingCode("ABCDEF-GH00")))
+    await phone.pair(with: try #require(PairingCode("ABCDE-FGHIJ")))
     #expect(phone.pairing == .failed(.codeUnknown))
+    #expect(phone.mayNeedToScan)
     #expect(bench.hosts == ["relay.tippi.dev"])
   }
 
   @Test func aNewConnectionFollowsTooManyTries() async throws {
     try await bench.pair(mac)
     bench.refuse("find", as: "too_many_finds")
-    await phone.pair(with: try #require(PairingCode("ABCDEF-GH01")))
+    await phone.pair(with: try #require(PairingCode("ABCDE-FGHIK")))
     #expect(phone.pairing == .failed(.tooManyFinds))
     await bench.until { bench.relays.count == 2 }
+    bench.refuse("find", as: "invite_invalid")
+    await phone.pair(with: try #require(PairingCode("ABCDE-FGHIL")))
+    #expect(phone.pairing == .failed(.codeUnknown))
+    #expect(!phone.mayNeedToScan)
   }
 
   @Test func nothingIsPairedOffScreen() async throws {

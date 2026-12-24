@@ -43,6 +43,10 @@ class Phone(
     var pairing by mutableStateOf<Pairing>(Pairing.Idle)
         private set
 
+    /** Whether a typed code may have failed because it is on a relay that only its QR code can name. */
+    var mayNeedToScan by mutableStateOf(false)
+        private set
+
     /** Whether the app is on screen. The link is closed the rest of the time, to spare the battery. */
     var isOnScreen = false
         set(value) {
@@ -85,6 +89,7 @@ class Phone(
     fun pair(code: PairingCode) {
         if (pairing == Pairing.Underway) return
         pairing = Pairing.Underway
+        mayNeedToScan = false
         scope.launch {
             pairing = try {
                 connection(relay(code)).pair(code)
@@ -92,6 +97,8 @@ class Phone(
             } catch (failure: LinkException) {
                 // The relay counts tries for each connection, so the next one needs a new one.
                 if (failure.error == LinkError.TooManyFinds) disconnect()
+                mayNeedToScan = code is TypedCode && machines.all.isEmpty() && failure.error in listOf(
+                    LinkError.CodeUnknown, LinkError.Closed, LinkError.Timeout, LinkError.SignInFailed)
                 Pairing.Failed(failure.error)
             }
             settle()
