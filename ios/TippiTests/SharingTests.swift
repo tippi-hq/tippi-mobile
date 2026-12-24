@@ -111,6 +111,7 @@ import UniformTypeIdentifiers
     #expect(contents.text == "one\n\ntwo")
     // The page hears that there is more.
     inbox.drop([try #require(contents.shares.first)])
+    #expect(waiting == [contents.shares[1]])
     #expect(changes.count == 4)
     #expect(inbox.contents().text == "two")
   }
