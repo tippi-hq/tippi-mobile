@@ -104,8 +104,9 @@ is an HTTP request in all but its wrapping.
 - **When the link drops, or a message gets no receipt, the requests it affects end.** Whoever ends one says
   so with `cancel`, and a `part` for a request that a device doesn't know gets a `cancel` too. The phone may
   repeat a `GET` by itself. For anything else it says that it doesn't know whether it worked.
-- **Limits:** 32 open requests for each phone, 1 MB and 100 parts for a request, 10 MB for an answer, and one
-  stream of events, of which the newest counts. A larger file goes in pieces: see Files.
+- **Limits:** 32 open requests for each phone, 1 MB and 100 parts for a request, 10 MB for an answer that ends. Of
+  events there is one stream, and so there is of an agent's browser. The newest counts. A larger file goes in
+  pieces: see Files.
 - **What the engine answers by itself**, with only a status: 400 for a request it can't read or that lost a
   part, 408 when the next part takes 45 seconds, 413 when it or its answer is too large, 429 for one too many
   at once, and 500 when the answer failed before it started.
@@ -210,6 +211,23 @@ that app may still be reading it.
 
 On Android, the system may end tippi while the user is in the camera, a picker or the save screen. What they chose
 there is then lost, and they have to choose it again.
+
+## An agent's browser
+
+The user takes over from the phone for a sign-in, a one-time code or a CAPTCHA. It is all in the web UI, and the
+apps have no part in it but to carry two more requests.
+
+- **`GET /v1/browser/live?session=<chat>&tab=<tab>`** answers with what the computer's live view gets from its
+  socket, one JSON object a line: the chat's tabs, and pictures of the one shown. Like events, it never ends.
+- **Pictures are JPEGs of at most 1,024 pixels a side,** and at most about 7 a second. The next one is sent once the
+  phone has the one before. On a slow link the user sees fewer of them, but never old ones, and a chat isn't held up.
+- **`POST /v1/sessions/<chat>/browser/input`** carries up to 100 taps, keys and scrolls for one `tabId`, in order.
+  The page sends the next only once this one was answered. It doesn't repeat one without an answer, because the
+  browser may have got it. It drops what was waiting behind it, and tells the user to look first.
+- **Only a tab that the agent handed over takes input.** For any other the engine answers 409. Letting go of a key or a
+  button is the exception, and does nothing there: pressing it may have been what ended the handover.
+- **tippi never logs or keeps what the user types,** on the phone or the computer. Passkeys and Touch ID only work
+  at the computer, and the page says so.
 
 ## Push
 
