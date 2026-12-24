@@ -198,7 +198,8 @@ The page decides what to do with a file. The app gets it, because only the app c
 **`file`** opens or saves a file from the machine: `ask` is `open` or `save`, with the `path` to `GET` and a `name`.
 The app fetches it in pieces, with `range`, and hands it to the system: a preview that can share it on an iPhone, or
 whichever app the user picks on Android. It answers with `file`, the same `id`, and `status`: `done`, `cancelled`,
-`too-large` or `failed`. It only fetches from `/v1/projects/`, and keeps the file no longer than that takes.
+`too-large` or `failed`. It only fetches from `/v1/projects/`, and keeps the file no longer than that takes. One that
+another Android app has opened stays until tippi's next start, because that app may still be reading it.
 
 ## Push
 
