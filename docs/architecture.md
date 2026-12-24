@@ -224,7 +224,8 @@ apps have no part in it but to carry two more requests.
 - **`POST /v1/sessions/<chat>/browser/input`** carries up to 100 taps, keys and scrolls for one `tabId`, in order.
   The page sends the next only once this one was answered. It doesn't repeat one without an answer, because the
   browser may have got it. It drops what was waiting behind it, and tells the user to look first.
-- **Only a tab that the agent handed over takes input.** For any other the engine answers 409.
+- **Only a tab that the agent handed over takes input.** For any other the engine answers 409. Letting go of a key or a
+  button is the exception, and does nothing there: pressing it may have been what ended the handover.
 - **tippi never logs or keeps what the user types,** on the phone or the computer. Passkeys and Touch ID only work
   at the computer, and the page says so.
 
