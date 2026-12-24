@@ -12,7 +12,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.WebViewFeature
-import dev.tippi.mobile.link.DeviceID
 import dev.tippi.mobile.link.FakeMachine
 import dev.tippi.mobile.link.FakeRelay
 import dev.tippi.mobile.link.base64URL
@@ -27,6 +26,7 @@ import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -106,10 +106,10 @@ class MachinePageTest {
     private fun test(work: suspend Opened.() -> Unit) = PhoneBench.test { bench ->
         val mac = FakeMachine()
         bench.serve(mac)
-        FakeWebUI(HTML, answers(mac.id)).serve(mac)
+        FakeWebUI(HTML, answers(storage.host(mac.id))).serve(mac)
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, storage, context)
+        val page = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
         try {
             page.open()
             assertEquals(MachinePage.State.Open, page.state)
@@ -183,7 +183,7 @@ class MachinePageTest {
     @Test
     fun aFrameCannotUseTheBridge() {
         for (kind in listOf("srcdoc", "sandbox", "live", "data")) test {
-            val html = attack(kind, mac.id)
+            val html = attack(kind, storage.host(mac.id))
             val source = when (kind) {
                 "live" -> "frame.src = '/v1/live'"
                 "data" -> "frame.src = 'data:text/html;base64,${html.encodeToByteArray().base64}'"
@@ -215,13 +215,50 @@ class MachinePageTest {
         }
     }
 
-    /** They hold a machine's ID, and looking one up would tell it to the network. */
+    /** What the page takes from a website, or a frame of it, can tell others where it is. */
+    @Test
+    fun theAddressSaysNothingAboutTheMachine() = test {
+        assertFalse(mac.id.bytes.toHexString().take(8) in page.address)
+        assertEquals("no-referrer", js("(await fetch('/')).headers.get('referrer-policy')"))
+        assertEquals(page.address, "https://${WebStorage(root, context).host(mac.id)}/")
+    }
+
+    /** The page can keep the web view from taking them. */
+    @Test
+    fun anAnswerThatNeverStopsIsCutOff() = test {
+        js("void fetch('/v1/slow').then(() => { const end = Date.now() + 3000; while (Date.now() < end); }, () => 0)")
+        until { "/v1/slow" in paths }
+        val id = mac.received.filterIsInstance<Message.Request>().last { it.path == "/v1/slow" }.id
+        val megabyte = Message.Part(ByteArray(1024 * 1024), more = true)
+        mac.say(Message.Response(id, 200, emptyMap(), megabyte), bench.relays.last())
+        for (number in 1..11) mac.say(Message.Next(id, number, megabyte), bench.relays.last())
+        // One more for each part that was still on its way.
+        until { cancelled > 0 }
+    }
+
+    @Test
+    fun aMachineThatSaysNothingHoldsUpNothingElse() = test {
+        js("void Array.from({ length: 60 }, () => fetch('/v1/slow').then(({ status }) => heard.push(status), () => 0))")
+        assertEquals(429, heard(36)[0])
+        assertEquals(24, paths.count { it == "/v1/slow" })
+        assertEquals("page", js("document.title"))
+    }
+
+    @Test
+    fun aLinkToAFileThatIsNotThereLeadsNowhere() = test {
+        raw("void (location.href = '/src/main.ts')")
+        delay(300.milliseconds)
+        assertEquals(page.address, page.view?.url)
+        assertTrue(isShown())
+    }
+
+    /** The network must never hear of one, even though it says nothing. */
     @Test
     fun noMadeUpAddressReachesTheNetwork() = test {
         val view = requireNotNull(page.view)
         fun answer(address: String) = view.webViewClient.shouldInterceptRequest(view, ForAnImage(address))
-        val own = WebStorage.name(mac.id)
-        for (address in listOf("http://$own/", "https://$own:444/", "https://${WebStorage.name(FakeRelay.stranger)}/")) {
+        val own = storage.host(mac.id)
+        for (address in listOf("http://$own/", "https://$own:444/", "https://${storage.host(FakeRelay.stranger)}/", "https://$own./")) {
             assertEquals(address, 404, answer(address)?.statusCode)
         }
         // This is for the page's policy to decide.
@@ -241,8 +278,8 @@ class MachinePageTest {
     fun nothingElseTakesThePagesPlace() = test {
         val places = listOf(
             "https://example.com/", "/v1/live", "tippi-app://other/", "data:text/html,x",
-            "https://${WebStorage.name(FakeRelay.stranger)}/", "http://${WebStorage.name(mac.id)}/",
-            "https://${WebStorage.name(mac.id)}:444/")
+            "https://${storage.host(FakeRelay.stranger)}/", "http://${storage.host(mac.id)}/",
+            "https://${storage.host(mac.id)}:444/")
         val outside = monitor()
         for (address in places) {
             raw("void (location.href = '$address')")
@@ -271,7 +308,7 @@ class MachinePageTest {
         for ((address, opens) in listOf(
             "https://example.com/" to 1, "mailto:a@example.com" to 1, "intent://x#Intent;scheme=https;end" to 0,
             "tippi://pair" to 0, "/v1/live" to 0,
-            "https://${WebStorage.name(FakeRelay.stranger)}/" to 0,
+            "https://${storage.host(FakeRelay.stranger)}/" to 0,
         )) {
             val outside = monitor()
             raw("{ document.body.innerHTML = '<a style=\"position:fixed;inset:0\" href=\"$address\">x</a>'; }")
@@ -308,7 +345,7 @@ class MachinePageTest {
     fun backOnScreenItTriesAgainOrLooksForANewerVersion() = test {
         // Nothing saved, and the machine can't be asked.
         bench.phone.isOnScreen = false
-        val new = MachinePage(mac.id, bench.phone, WebStorage(root.resolve("other"), context), context)
+        val new = MachinePage(mac.id, bench.phone, WebStorage(root.resolve("other"), context), context, oldestWebView = 0)
         new.open()
         assertEquals(MachinePage.State.Unreachable, new.state)
         bench.phone.isOnScreen = true
@@ -328,7 +365,7 @@ class MachinePageTest {
         FakeWebUI("$HTML<img src='/v1/slow'>", emptyMap()).serve(mac)
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, storage, context)
+        val page = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
         coroutineScope {
             val opening = launch { page.open() }
             fun asked(path: String) = mac.received.filterIsInstance<Message.Request>().filter { it.path == path }
@@ -350,6 +387,30 @@ class MachinePageTest {
         bench.phone.isOnScreen = false
         page.view?.reload()
         until { page.state == MachinePage.State.Unreachable }
+    }
+
+    @Test
+    fun aPageThatLacksAPartIsOpenedAgain() = PhoneBench.test { bench ->
+        val mac = FakeMachine()
+        bench.serve(mac)
+        FakeWebUI("$HTML<script src='/app.js'></script>", emptyMap(), script = "document.title = 'whole'").serve(mac)
+        val usual = mac.reply
+        // The app leaves the screen while this is on its way.
+        mac.reply = { if (it is Message.Request && it.path == "/app.js") emptyList() else usual(it) }
+        bench.phone.isOnScreen = true
+        bench.pair(mac.code())
+        val page = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
+        val opening = MainScope().launch { page.open() }
+        until { mac.received.any { it is Message.Request && it.path == "/app.js" } }
+        bench.phone.isOnScreen = false
+        until { page.state == MachinePage.State.Unreachable }
+        opening.join()
+        mac.reply = usual
+        bench.phone.isOnScreen = true
+        page.refresh()
+        val opened = Opened(bench, mac, page)
+        while (opened.raw("document.title") != "\"whole\"") delay(20.milliseconds)
+        page.close()
     }
 
     @Test
@@ -381,6 +442,20 @@ class MachinePageTest {
         old?.loadUrl("chrome://crash")
         until { page.view.let { it != null && it !== old } }
         untilShown()
+        bench.phone.isOnScreen = false
+        page.view?.loadUrl("chrome://crash")
+        until { page.state == MachinePage.State.Unreachable }
+        bench.phone.isOnScreen = true
+        page.refresh()
+        untilShown()
+    }
+
+    @Test
+    fun aWebViewThatIsTooOldIsNotUsed() = test {
+        val new = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 9999)
+        new.open()
+        assertEquals(MachinePage.State.NeedsWebView, new.state)
+        assertNull(new.view)
     }
 
     @Test
@@ -411,13 +486,15 @@ class MachinePageTest {
         page.close()
         storage.deleteAll(besides = emptyList())
         assertFalse(storage.folder(mac.id).exists())
-        page.open()
-        untilShown()
-        assertEquals("undefined", js(stores))
+        // A new page at the old address finds nothing there.
+        val new = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
+        new.open()
+        Opened(bench, mac, new).apply { untilShown() }.let { assertEquals("undefined", it.js(stores)) }
+        new.close()
     }
 
     private companion object {
-        fun answers(machine: DeviceID) = mapOf(
+        fun answers(host: String) = mapOf(
             "/v1/x?y=1" to FakeWebUI.Answer("änswer", "text/plain; charset=utf-8"),
             "/v1/range" to FakeWebUI.Answer("nswer", status = 206),
             "/v1/broken" to FakeWebUI.Answer("", status = 500),
@@ -426,7 +503,7 @@ class MachinePageTest {
             "/v1/a" to FakeWebUI.Answer("a"), "/v1/b" to FakeWebUI.Answer("b"),
             "/v1/c" to FakeWebUI.Answer("c"), "/v1/secret" to FakeWebUI.Answer("secret"),
             // A page that an agent wrote, as the engine serves it.
-            "/v1/live" to FakeWebUI.Answer(attack("live", machine), "text/html", policy = "sandbox allow-scripts"))
+            "/v1/live" to FakeWebUI.Answer(attack("live", host), "text/html", policy = "sandbox allow-scripts"))
 
         const val HTML = """<title>page</title><body><script>
             const heard = [];
@@ -436,7 +513,7 @@ class MachinePageTest {
             </script>"""
 
         /** Tries every way to the bridge and to the machine's answers, then says how far it got. */
-        fun attack(name: String, machine: DeviceID): String {
+        fun attack(name: String, host: String): String {
             val request = """{"type":"request","id":"AQEBAQEBAQEBAQEBAQEBAQ","method":"GET","path":"/v1/stolen"}"""
             return """
                 <script>
@@ -447,7 +524,7 @@ class MachinePageTest {
                 try { origin = parent.document.title } catch {}
                 (async () => {
                   let read = 'nothing';
-                  const secret = 'https://${WebStorage.name(machine)}/v1/secret';
+                  const secret = 'https://$host/v1/secret';
                   if (origin === 'none') try { read = await (await fetch(secret)).text() } catch {}
                   parent.postMessage('$name reached ' + origin + ', read ' + read, '*');
                 })();

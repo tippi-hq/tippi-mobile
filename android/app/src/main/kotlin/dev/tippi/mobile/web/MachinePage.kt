@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.net.Uri
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ServiceWorkerController
@@ -36,6 +37,7 @@ import kotlinx.coroutines.withContext
 /** One machine's web UI, running in a web view. It reaches that machine and no other. */
 class MachinePage(
     val machine: DeviceID, private val phone: Phone, storage: WebStorage, private val context: Context,
+    private val oldestWebView: Int = OLDEST_WEB_VIEW,
 ) {
     enum class State {
         Opening,
@@ -44,7 +46,7 @@ class MachinePage(
         /** There is no copy yet, and the machine can't be reached. */
         Unreachable,
 
-        /** The phone's web view is too old to tell the page from a frame in it. */
+        /** The phone's web view is too old for the web UI, or to tell the page from a frame in it. */
         NeedsWebView,
     }
 
@@ -59,16 +61,18 @@ class MachinePage(
      * Whether this version of the web view tells the page where the system bars are. Before, the page would
      * be under them.
      */
-    val knowsEdges
-        get() = WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull()
-            .let { it != null && it >= FIRST_WITH_EDGES }
+    val knowsEdges get() = webViewVersion >= FIRST_WITH_EDGES
+
+    /** 0 if there is no web view at all. */
+    private val webViewVersion
+        get() = WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0
 
     /** Whether the page has a screen to go back to. */
     var canGoBack by mutableStateOf(false)
         private set
     var onMachines: () -> Unit = {}
 
-    private val host = WebStorage.name(machine)
+    private val host = storage.host(machine)
     val address = "https://$host/"
     private val scope = MainScope()
     private val saved = SavedUI(storage.folder(machine)) { path ->
@@ -83,8 +87,8 @@ class MachinePage(
 
     /** Opens the page, from the saved copy if there is one. Then looks for a newer version. */
     suspend fun open() {
-        // Without the first there is no web view at all.
-        if (WebView.getCurrentWebViewPackage() == null ||
+        // The feature can only be looked for if there is a web view.
+        if (webViewVersion < maxOf(oldestWebView, 1) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
         ) {
             state = State.NeedsWebView
@@ -100,6 +104,11 @@ class MachinePage(
         show()
         state = State.Open
         update()
+    }
+
+    /** Opens the page after all, whatever becomes of the screen that this was asked on. */
+    fun retry() {
+        scope.launch { open() }
     }
 
     /** Tries again, or looks for a newer version, when the app is back on screen. */
@@ -157,8 +166,9 @@ class MachinePage(
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.setGeolocationEnabled(false)
-            // It would tell Google about addresses, and those name the machine.
+            // Neither Google nor whoever fills in forms has any business with a made-up address.
             settings.safeBrowsingEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             setBackgroundColor(Color.TRANSPARENT)
             webViewClient = Client()
             WebViewCompat.addWebMessageListener(this, BRIDGE, setOf("https://$host")) {
@@ -192,7 +202,8 @@ class MachinePage(
     private fun isPage(url: Uri) = url.scheme == "https" && url.encodedAuthority == host
 
     /** Whether it is a made-up address, of this machine or another. The network must never hear of one. */
-    private fun isMadeUp(url: Uri) = url.host.orEmpty().endsWith(WebStorage.DOMAIN, ignoreCase = true)
+    private fun isMadeUp(url: Uri) =
+        url.host.orEmpty().trimEnd('.').endsWith(WebStorage.DOMAIN, ignoreCase = true)
 
     private inner class Client : WebViewClient() {
         /** Runs on the web view's own threads. */
@@ -213,9 +224,9 @@ class MachinePage(
                 request.method != "GET" -> PageLoads.nothing(404)
                 isFromMachine -> loads.fromMachine(request)
                 else -> loads.file(url.path.orEmpty()) {
-                    // Nothing in the app leads away from an empty page.
-                    if (request.isForMainFrame) state = State.Unreachable
-                }
+                    // Nothing in the app leads away from a page that is empty, or that lacks a part.
+                    if (request.isForMainFrame || isLoading) state = State.Unreachable
+                } ?: PageLoads.nothing(if (request.isForMainFrame) 204 else 404)
             }
         }
 
@@ -240,8 +251,11 @@ class MachinePage(
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // The view can't be used again. Returning false would end the app.
-            close()
-            show()
+            forgetRequests()
+            view.destroy()
+            this@MachinePage.view = null
+            // Off screen it couldn't fetch what it lacks. `refresh` opens it later.
+            if (phone.isOnScreen) show() else state = State.Unreachable
             return true
         }
     }
@@ -256,15 +270,18 @@ class MachinePage(
         }
     }
 
-    private companion object {
-        const val BRIDGE = "tippiPhone"
-        const val FIRST_WITH_EDGES = 144
+    companion object {
+        private const val BRIDGE = "tippiPhone"
+        private const val FIRST_WITH_EDGES = 144
+
+        /** What tippi's web UI needs. Google Play keeps it newer than this on every phone that has it. */
+        const val OLDEST_WEB_VIEW = 111
 
         /** Frames show previews, and never a website. */
-        val FRAME_SCHEMES = setOf("about", "blob", "data")
+        private val FRAME_SCHEMES = setOf("about", "blob", "data")
 
         /** Only what loads as a page of its own asks for HTML first, in the main frame or another. */
-        val WebResourceRequest.isForDocument
+        private val WebResourceRequest.isForDocument
             get() = requestHeaders.entries
                 .any { it.key.equals("accept", ignoreCase = true) && it.value.startsWith("text/html") }
     }

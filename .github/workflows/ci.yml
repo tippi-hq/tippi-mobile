@@ -23,6 +23,12 @@ jobs:
 
   android:
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest we support, and one whose web view is new enough for the web UI. CI's image of the
+        # oldest has one from before the bridge, so it skips the tests of the page.
+        api-level: [29, 36]
     timeout-minutes: 30
     defaults:
       run:
@@ -37,12 +43,11 @@ jobs:
       - run: ./gradlew build
       - name: Let the emulator use the processor's virtualisation
         run: sudo chmod 666 /dev/kvm
-      - name: The tests pass on the oldest Android we support
+      - name: The tests pass on Android's API level ${{ matrix.api-level }}
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 29
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
-          # The plain image has an older web view than any phone with Google Play, and it never updates.
           target: google_apis
           working-directory: android
           # Gradle doesn't say which tests failed.
