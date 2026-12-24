@@ -106,7 +106,13 @@ final class DeviceLink {
 
   private func join(_ code: ScannedCode) async throws -> DeviceID {
     guard RelayAddress(code.relay) == relay else { throw LinkError.differentRelay }
-    _ = try await request(.join(host: code.host, invite: code.invite))
+    do {
+      _ = try await request(.join(host: code.host, invite: code.invite))
+    } catch let error where error as? LinkError == .closed || error as? LinkError == .timeout {
+      // It may have worked all the same, so this ends like any pairing that fails.
+      try? await unpair(code.host)
+      throw error
+    }
     pairing[code.host] = code.secret
     return code.host
   }
