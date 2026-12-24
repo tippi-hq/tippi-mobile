@@ -76,7 +76,7 @@ know, because the other one may be newer.
 | `name` | `name`: what the device calls itself, at most 64 characters | Whenever it connects, and right after pairing |
 | `request` | `id`, `method`, `path`, `headers`, `body`, `more` | The phone asks the engine for something |
 | `response` | `id`, `status`, `headers`, `body`, `more` | The engine's answer starts |
-| `part` | `id`, `body`, `more` | The next part of a request or an answer |
+| `part` | `id`, `n`, `body`, `more` | The next part of a request or an answer |
 | `cancel` | `id` | Either side gives up on a request |
 
 If the relay answers that the two aren't paired, the other device has unpaired in the meantime.
@@ -91,6 +91,9 @@ is an HTTP request in all but its wrapping.
   base64. It is left out when there is none. **`more: true`** says that another part follows. A part is
   small enough for the message to fit the protocol's 64 KB, and whoever receives one that unpacks to more
   than 1 MB ends the request.
+- **`n`** numbers the parts: 1 for the first `part`, then 2, and so on. The relay may drop a message, so
+  whoever receives a part out of order ends the request. A request with a hole in it never runs, and an
+  answer with one is never shown as whole.
 - **`headers`** have lower-case names. A request carries only `content-type` and `range`. An answer carries
   all of the engine's, among them the content security policy, but never `set-cookie`.
 - **Events** are the answer to `GET /v1/events`, which never ends: one JSON object a line. When there is
@@ -98,10 +101,14 @@ is an HTTP request in all but its wrapping.
   phone takes the link for dead.
 - **Answers take turns,** and at most 8 parts wait for their receipt at once. So a large file doesn't hold
   up a chat.
-- **When the link drops, or a message gets no receipt, the requests it affects end.** The phone may repeat a
-  `GET` by itself. For anything else it says that it doesn't know whether it worked.
-- **Limits:** 32 open requests for each phone, 1 MB for a request, 10 MB for an answer. Larger files wait
-  for step 6, which sends them another way.
+- **When the link drops, or a message gets no receipt, the requests it affects end.** Whoever ends one says
+  so with `cancel`, and a `part` for a request that a device doesn't know gets a `cancel` too. The phone may
+  repeat a `GET` by itself. For anything else it says that it doesn't know whether it worked.
+- **Limits:** 32 open requests for each phone, 1 MB and 100 parts for a request, 10 MB for an answer, and one
+  stream of events, of which the newest counts. Larger files wait for step 6, which sends them another way.
+- **What the engine answers by itself**, with only a status: 400 for a request it can't read or that lost a
+  part, 408 when the next part takes 45 seconds, 413 when it or its answer is too large, 429 for one too many
+  at once, and 500 when the answer failed before it started.
 
 ### What a phone may ask for
 
@@ -121,9 +128,21 @@ The engine runs these requests itself. The key to its local port never leaves th
 API calls use the bridge because Android doesn't hand over the body of a `POST` that it intercepts. The
 page says what it wants, never which keys or device IDs to use.
 
+**The page's address** is `tippi-app://app/` on an iPhone. WebKit counts it as secure, so the clipboard,
+`crypto.subtle` and WebRTC work there. Cookies don't, and nor does the camera, which is native anyway. On
+Android it is a made-up `https` address that never leaves the phone. What the page stores is kept apart for
+each machine.
+
+**The bridge** is `window.tippiPhone`, with `postMessage(text)` and `onmessage`, on both platforms. The page
+sends JSON: `request` and `cancel` as over the link, but with the whole content in one `body`, as base64 that
+isn't compressed. It gets back `response`, `part` and `cancel`, without `n`, because the app has already
+checked that nothing is missing. `machines` opens the app's own list of paired machines, where the user
+switches, pairs and unpairs.
+
 ### The saved web UI
 
-- The engine lists the files of its web UI, each with its size and SHA-256. The app checks every file
+- `GET /v1/web-ui` answers with `policy`, the content security policy that every page of it runs under, and
+  `files`, each with its `path`, `type`, `size` and `sha256`. The app checks every file
   against that list, and again each time it reads one from the saved copy.
 - The first time, the app fetches what the page asks for, about 0.5 MB, and the rest afterwards. A new
   version replaces the saved one only once it is complete.
@@ -157,5 +176,3 @@ Answer these here before writing the code they affect.
   fit the little time and memory iOS gives it. Try this early.
 - **How tippi signs the web UI,** and what keeps an old, signed version with a known hole from being used.
   Needed before chats from several machines are shown in one list.
-- **Which address the page has on an iPhone.** Some browser features work only on pages the system calls
-  secure, and it may not count an app's own scheme as one. Try this first.
