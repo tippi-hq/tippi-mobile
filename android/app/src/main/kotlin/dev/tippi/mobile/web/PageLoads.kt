@@ -2,6 +2,7 @@ package dev.tippi.mobile.web
 
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import dev.tippi.mobile.files.PickedFiles
 import dev.tippi.mobile.link.DeviceID
 import dev.tippi.mobile.link.LinkException
 import dev.tippi.mobile.machines.Answer
@@ -19,10 +20,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** What the web view loads by address: the files of the page, and images from the machine. */
+/** What the web view loads by address: the page's own files, what the user picked for it, and images from the machine. */
 class PageLoads(
     private val scope: CoroutineScope, private val machine: DeviceID, private val phone: Phone,
-    private val saved: SavedUI,
+    private val saved: SavedUI, private val picked: PickedFiles,
 ) {
     /** The version whose files are shown. The web view asks for them on threads of its own. */
     @Volatile
@@ -53,6 +54,15 @@ class PageLoads(
             // Websites that a page takes images from needn't know where it is.
             "referrer-policy" to "no-referrer")
         return response(200, headers, pieces)
+    }
+
+    /** A file that the user picked, or null if there is none by that name. The page can read each only once. */
+    fun picked(path: String): WebResourceResponse? {
+        val content = picked.take(path) ?: return null
+        // Whatever it is, it must never run as part of the page. The page knows its type already.
+        val headers = mapOf("x-content-type-options" to "nosniff", "cache-control" to "no-store")
+        // An older web view goes by this type, and would guess if only the headers said it.
+        return WebResourceResponse("application/octet-stream", null, 200, "OK", headers, content)
     }
 
     /** Images and other files that agents made, as they come from the machine. Waits until it answers. */

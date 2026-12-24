@@ -20,12 +20,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.tippi.mobile.files.SystemFileScreen
 import dev.tippi.mobile.link.ScannedCode
 import dev.tippi.mobile.push.NoticeOrigin
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as? TippiApp
     private val phone get() = app?.phone
+
+    private val screen = SystemFileScreen(this)
 
     /** Whether the list of machines was asked for from the app's icon. */
     private var wantsMachines by mutableStateOf(false)
@@ -39,9 +42,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null && !isOld) open(intent)
         setContent {
             val phone = phone
+            val app = app
             val notices = app?.notices
             if (phone == null || notices == null) KeysUnreadable()
-            else RootView(phone, notices, wantsMachines) { wantsMachines = false }
+            else RootView(phone, notices, screen, app.picked, app.inbox, wantsMachines) { wantsMachines = false }
         }
     }
 
@@ -68,6 +72,7 @@ class MainActivity : ComponentActivity() {
         if (intent.action == SHOW_MACHINES) wantsMachines = true
         // Any app can send this one too, and it only leads to a chat.
         if (intent.action == SHOW_CHAT) NoticeOrigin.of(intent.extras)?.let { app?.notices?.wanted = it }
+        app?.inbox?.receive(intent)
         intent.dataString?.let(ScannedCode::parse)?.let { phone?.ask(it) }
     }
 
