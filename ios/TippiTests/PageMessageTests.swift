@@ -31,6 +31,18 @@ import Testing
     #expect(
       PageMessage(#"{"type":"notifications","id":"a","ask":"request"}"#)
         == .notifications(id: "a", .request))
+    #expect(
+      PageMessage(#"{"type":"pick","id":"a","from":"camera","original":true}"#)
+        == .pick(id: "a", from: .camera, original: true))
+    #expect(
+      PageMessage(#"{"type":"pick","id":"a","from":"files"}"#)
+        == .pick(id: "a", from: .files, original: false))
+    #expect(PageMessage(#"{"type":"shared","id":"a"}"#) == .shared(id: "a"))
+    #expect(PageMessage(#"{"type":"taken","shares":["a"]}"#) == .taken(shares: ["a"]))
+    #expect(PageMessage(#"{"type":"taken"}"#) == nil)
+    #expect(
+      PageMessage(#"{"type":"file","id":"a","ask":"save","path":"/v1/projects/x","name":"b"}"#)
+        == .file(id: "a", .save, path: "/v1/projects/x", name: "b"))
   }
 
   @Test(arguments: [
@@ -58,7 +70,10 @@ import Testing
   @Test(arguments: [
     "", "null", "[]", #"{"type":"cancel"}"#, #"{"type":"request"}"#,
     #"{"type":"notifications"}"#, #"{"type":"notifications","ask":"request"}"#,
-    #"{"type":"notifications","id":"a","ask":"all"}"#,
+    #"{"type":"notifications","id":"a","ask":"all"}"#, #"{"type":"shared"}"#,
+    #"{"type":"pick","id":"a","from":"keychain"}"#, #"{"type":"pick","from":"files"}"#,
+    #"{"type":"file","id":"a","ask":"delete","path":"/v1/projects/x","name":"b"}"#,
+    #"{"type":"file","id":"a","ask":"open","name":"b"}"#,
   ])
   func whatIsNoMessageIsIgnored(text: String) { #expect(PageMessage(text) == nil) }
 }
