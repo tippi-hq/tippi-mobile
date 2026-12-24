@@ -140,6 +140,11 @@ isn't compressed. It gets back `response`, `part` and `cancel`, without `n`, bec
 checked that nothing is missing. `machines` opens the app's own list of paired machines, where the user
 switches, pairs and unpairs.
 
+The app keeps "Connecting to…" on screen until the page has drawn something, because its files can take seconds to
+come the first time. A script of the app's own waits for the web view's `first-contentful-paint`, and sends `drawn`.
+Should that never come, the app shows the page 15 seconds after its files are there. The web UI has no part in
+it, so it works with the web UI of any version.
+
 `notifications` is about whether the app may show any. Its `ask` is `permission` to find out, `request` to have
 the system ask the user, or `settings` to open the phone's settings for the app. The app answers with
 `notifications`, the same `id` and `ask`, and a `permission`: `granted`, `denied` or `undetermined`.

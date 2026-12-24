@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -40,11 +41,11 @@ fun MachinePageView(page: MachinePage, machine: Machine, onMachines: () -> Unit)
         contentAlignment = Alignment.Center,
     ) {
         when (page.state) {
-            MachinePage.State.Open -> WebViewHost(page)
-            MachinePage.State.Opening -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Words(stringResource(R.string.page_opening, machine.shownName), size = 14.5.sp)
-                WordButton(stringResource(R.string.machines_shortcut), onClick = onMachines)
+            MachinePage.State.Open -> {
+                WebViewHost(page)
+                if (!page.hasDrawn) Opening(machine, onMachines)
             }
+            MachinePage.State.Opening -> Opening(machine, onMachines)
             MachinePage.State.Unreachable -> Problem(
                 stringResource(R.string.page_unreachable, machine.shownName),
                 stringResource(R.string.page_unreachable_detail),
@@ -58,6 +59,16 @@ fun MachinePageView(page: MachinePage, machine: Machine, onMachines: () -> Unit)
             ) { WordButton(stringResource(R.string.machines_shortcut), onClick = onMachines) }
         }
     }
+}
+
+@Composable
+private fun Opening(machine: Machine, onMachines: () -> Unit) = Column(
+    // Taking pointer input keeps taps from the page behind it.
+    Modifier.fillMaxSize().background(colorResource(R.color.panel)).pointerInput(Unit) {},
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+) {
+    Words(stringResource(R.string.page_opening, machine.shownName), size = 14.5.sp)
+    WordButton(stringResource(R.string.machines_shortcut), onClick = onMachines)
 }
 
 @Composable

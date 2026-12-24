@@ -16,8 +16,18 @@ final class MachinePage: NSObject {
   static let host = "app"
   static let address = URL(string: "\(scheme)://\(host)/")!  // A constant that is a valid address.
   private static let bridge = "tippiPhone"
+  /// The same as on Android.
+  private static let sayWhenDrawn = """
+    new PerformanceObserver((list, observer) => {
+      if (!list.getEntriesByName('first-contentful-paint').length) return;
+      observer.disconnect();
+      window.\(bridge).postMessage('{"type":"drawn"}');
+    }).observe({ type: 'paint', buffered: true });
+    """
 
   private(set) var state = State.opening
+  /// Whether the open page shows anything yet. The first time, its files still have to come from the machine.
+  private(set) var hasDrawn = false
   @ObservationIgnored let view: WKWebView
   @ObservationIgnored var onMachines: () -> Void = {}
   /// Called with the ID of the chat on screen, or nil on any other of the page's screens.
@@ -30,6 +40,10 @@ final class MachinePage: NSObject {
   @ObservationIgnored private let files: PageFiles
   @ObservationIgnored private var version: WebUI?
   @ObservationIgnored private var isUpdating = false
+  @ObservationIgnored private var drawing: Task<Void, Never>?
+  /// Counts from when the page's files are there. A blank page is better than none, should the web view never
+  /// say that it drew something.
+  @ObservationIgnored private let drawingLimit: Duration
   /// Where the page opens.
   @ObservationIgnored private var start = MachinePage.address
   @ObservationIgnored private var addressWatch: NSKeyValueObservation?
@@ -40,11 +54,13 @@ final class MachinePage: NSObject {
 
   init(
     _ machine: DeviceID, on phone: Phone, storage: WebStorage, notices: Notices = .shared,
-    picked: PickedFiles = .shared, inbox: SharedInbox = .shared, screen: (any FileScreen)? = nil
+    picked: PickedFiles = .shared, inbox: SharedInbox = .shared, screen: (any FileScreen)? = nil,
+    drawingLimit: Duration = .seconds(15)
   ) {
     self.machine = machine
     self.phone = phone
     self.notices = notices
+    self.drawingLimit = drawingLimit
     saved = SavedUI(in: storage.folder(for: machine)) { [weak phone] path in
       try await phone?.download(path, from: machine) ?? { throw LinkError.closed }()
     }
@@ -63,6 +79,7 @@ final class MachinePage: NSObject {
             onmessage: null,
             postMessage: (text) => window.webkit.messageHandlers.\(Self.bridge).postMessage(text),
           };
+          \(Self.sayWhenDrawn)
           """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     view = WKWebView(frame: .zero, configuration: configuration)
     files = PageFiles(
@@ -100,7 +117,14 @@ final class MachinePage: NSObject {
       state = .unreachable
       return
     }
+    hasDrawn = false
     view.load(URLRequest(url: start))
+    drawing?.cancel()
+    drawing = Task { [weak self, drawingLimit] in
+      while self?.view.isLoading == true, (try? await Task.sleep(for: .milliseconds(100))) != nil {}
+      try? await Task.sleep(for: drawingLimit)
+      if !Task.isCancelled { self?.hasDrawn = true }
+    }
     start = Self.address
     state = .open
     await update()
@@ -163,6 +187,9 @@ final class MachinePage: NSObject {
       if let request = requests.removeValue(forKey: id) { phone.cancel(request) }
     case .refused(let id, let status): tell(PageAnswer(refusing: id, status: status))
     case .machines: onMachines()
+    case .drawn:
+      drawing?.cancel()
+      hasDrawn = true
     case .notifications(let id, let ask): Task { await answer(ask, id: id) }
     case .pick(let id, let source, let original):
       Task { tell(PickedAnswer(id: id, files: await files.pick(from: source, original: original))) }

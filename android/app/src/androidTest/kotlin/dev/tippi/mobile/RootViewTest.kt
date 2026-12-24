@@ -167,6 +167,25 @@ class RootViewTest {
         seePage()
     }
 
+    /** Its files may take seconds to come the first time, and nobody should look at a blank page for that long. */
+    @Test
+    fun theAppSaysThatItConnectsUntilThereIsSomethingToSee() {
+        FakeWebUI("<title>page</title><body>", emptyMap()).serve(mac)
+        pair()
+        seePage()
+        SystemClock.sleep(500)
+        see("Connecting to Mac or server…")
+        js("onpointerdown = () => { document.title = 'tapped' }")
+        tapThePage()
+        SystemClock.sleep(500)
+        assertEquals("\"page\"", js("document.title"))
+        js("document.body.append('Hello')")
+        val start = SystemClock.uptimeMillis()
+        waitUntil("the page alone") { find("Connecting to Mac or server…") == null }
+        // Sooner than when the app stops waiting for it.
+        assertTrue(SystemClock.uptimeMillis() - start < 5_000)
+    }
+
     @Test
     fun tryingAgainGoesOnBehindTheListOfMachines() {
         val usual = mac.reply
@@ -333,6 +352,6 @@ class RootViewTest {
     private companion object {
         const val HTML = """<title>page</title><meta name="viewport"
             content="width=device-width, viewport-fit=cover"><body style="min-height: 100vh">
-            <div id="top" style="padding-top: env(safe-area-inset-top)"></div>"""
+            <div id="top" style="padding-top: env(safe-area-inset-top)"></div>Page"""
     }
 }

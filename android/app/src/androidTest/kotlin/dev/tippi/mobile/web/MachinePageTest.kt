@@ -29,7 +29,9 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import kotlin.coroutines.resume
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.coroutineScope
@@ -108,10 +110,12 @@ class MachinePageTest {
 
     private fun newPage(
         mac: FakeMachine, bench: PhoneBench, storage: WebStorage = this.storage, oldestWebView: Int = 0,
+        drawingLimit: Duration = 15.seconds,
     ): MachinePage {
         inbox = SharedInbox(context, bench.scope, picked)
         return MachinePage(
-            mac.id, bench.phone, bench.notices(), storage, context, screen, picked, inbox, oldestWebView)
+            mac.id, bench.phone, bench.notices(), storage, context, screen, picked, inbox, oldestWebView,
+            drawingLimit)
     }
 
     @After
@@ -438,6 +442,33 @@ class MachinePageTest {
         }
         instrumentation.addMonitor(all)
         return all
+    }
+
+    /** They may take longer over a slow link than the app waits for a page that says nothing. */
+    @Test
+    fun aPageDoesNotCountAsDrawnWhileItsFilesAreStillComing() = test {
+        val usual = mac.reply
+        var asked: Message? = null
+        mac.reply = {
+            if (it is Message.Request && it.path == "/index.html") {
+                asked = it
+                emptyList()
+            } else usual(it)
+        }
+        val new = newPage(
+            mac, bench, WebStorage(root.resolve("slow"), context), drawingLimit = 300.milliseconds)
+        coroutineScope {
+            val opening = launch { new.open() }
+            until { asked != null }
+            delay(1.seconds)
+            assertEquals(MachinePage.State.Open, new.state)
+            assertFalse(new.hasDrawn)
+            usual(requireNotNull(asked)).forEach { mac.say(it, bench.relays.last()) }
+            // This page has nothing to draw, so the web view never says that it did.
+            until { new.hasDrawn }
+            opening.join()
+        }
+        new.close()
     }
 
     @Test
