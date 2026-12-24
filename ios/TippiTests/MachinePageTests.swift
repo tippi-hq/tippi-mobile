@@ -169,6 +169,12 @@ import WebKit
     #expect(paths.count { $0 == SavedUI.listPath } == asked + 1)
   }
 
+  /// WebKit scrolls it for the keyboard, and taps then land beside what is under the finger.
+  @Test func thePageAsAWholeNeverScrolls() {
+    page.view.scrollView.contentOffset = CGPoint(x: 0, y: 100)
+    #expect(page.view.scrollView.contentOffset == .zero)
+  }
+
   @Test func leavingThePageEndsWhatItWaitedFor() async throws {
     let id = Bytes(repeating: 3, count: 16).base64URL
     try await js("ask({ type: 'request', id: '\(id)', method: 'GET', path: '/v1/slow' })")
