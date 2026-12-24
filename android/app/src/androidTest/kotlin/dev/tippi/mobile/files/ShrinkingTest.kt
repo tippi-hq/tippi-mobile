@@ -74,7 +74,8 @@ class ShrinkingTest {
     @Test
     fun whatIsNoPhotoStaysAsItIs() {
         // One pixel, which Android can read, and a photo of it wouldn't move.
-        val gif = "R0lGODlhAQABAAAAACw=".fromBase64() ?: ByteArray(0)
+        val gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7".fromBase64() ?: ByteArray(0)
+        assertNotNull(BitmapFactory.decodeByteArray(gif, 0, gif.size))
         for (content in listOf(gif, "<svg xmlns='http://www.w3.org/2000/svg'/>".encodeToByteArray(), ByteArray(0))) {
             val place = LocalFile.place("a", folder).apply { writeBytes(content) }
             for (type in listOf("image/gif", "image/jpeg", "video/mp4", "application/pdf")) {
