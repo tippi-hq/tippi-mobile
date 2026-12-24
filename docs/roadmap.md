@@ -10,7 +10,7 @@ an Android emulator. Before step 8, everything is tested on real Android phones 
 | 3 | Load the web UI from the engine and keep a copy. Chats, projects, approvals, settings | A desktop tippi that connects to the relay. Phone layouts in the web UI |
 | 4 | Offline: read saved chats, and queue messages | |
 | 5 | Push notifications, and proving the app is ours | Push in the relay |
-| 6 | Photos, camera, files, sharing into tippi | File transfer in the relay |
+| 6 | Photos, camera, files, sharing into tippi. At most 50 MB each, until the relay can transfer larger ones | |
 | 7 | Take over an agent's browser from the phone | |
 | 8 | App Store and Google Play | An outside security review of the protocol and both apps. A full test on real Android phones |
 
