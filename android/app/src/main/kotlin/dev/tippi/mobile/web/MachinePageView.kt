@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.colorResource
@@ -29,12 +28,10 @@ import dev.tippi.mobile.WordButton
 import dev.tippi.mobile.Words
 import dev.tippi.mobile.machines.Machine
 import dev.tippi.mobile.machines.shownName
-import kotlinx.coroutines.launch
 
 /** A machine's web UI on screen, or why there is none yet. */
 @Composable
 fun MachinePageView(page: MachinePage, machine: Machine, onMachines: () -> Unit) {
-    val scope = rememberCoroutineScope()
     // The page keeps clear of the edges itself, if it can. The keyboard always makes the view smaller.
     val isWhole = page.state == MachinePage.State.Open && page.knowsEdges
     Box(
@@ -52,7 +49,7 @@ fun MachinePageView(page: MachinePage, machine: Machine, onMachines: () -> Unit)
                 stringResource(R.string.page_unreachable, machine.shownName),
                 stringResource(R.string.page_unreachable_detail),
             ) {
-                WordButton(stringResource(R.string.page_try_again)) { scope.launch { page.open() } }
+                WordButton(stringResource(R.string.page_try_again)) { page.retry() }
                 WordButton(stringResource(R.string.machines_shortcut), onClick = onMachines)
             }
             MachinePage.State.NeedsWebView -> Problem(

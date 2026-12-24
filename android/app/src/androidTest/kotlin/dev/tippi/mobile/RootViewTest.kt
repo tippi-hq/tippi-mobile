@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewFeature
 import dev.tippi.mobile.link.FakeMachine
 import dev.tippi.mobile.machines.LockedFile
 import dev.tippi.mobile.machines.Message
@@ -28,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -47,6 +49,7 @@ class RootViewTest {
 
     @Before
     fun open() {
+        assumeTrue("The web view is too old", WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
         file.delete()
         app = ActivityScenario.launch(MainActivity::class.java)
         app.onActivity { activity ->
@@ -54,12 +57,14 @@ class RootViewTest {
             bench.serve(mac)
             FakeWebUI(HTML, emptyMap()).serve(mac)
             bench.phone.isOnScreen = true
-            activity.setContent { RootView(bench.phone, wantsMachines) { wantsMachines = false } }
+            activity.setContent { RootView(bench.phone, wantsMachines, oldestWebView = 0) { wantsMachines = false } }
         }
     }
 
     @After
     fun close() {
+        // Skipped before it was opened.
+        if (!::app.isInitialized) return
         app.close()
         instrumentation.runOnMainSync { scope.cancel() }
         file.delete()
@@ -139,6 +144,28 @@ class RootViewTest {
         js("tippiPhone.postMessage('{\"type\":\"machines\"}')")
         see("Open now")
         tap("Mac or server")
+        seePage()
+    }
+
+    @Test
+    fun tryingAgainGoesOnBehindTheListOfMachines() {
+        val usual = mac.reply
+        mac.reply = {
+            if (it is Message.Request) listOf(Message.Response(it.id, 500, emptyMap(), Message.Part())) else emptyList()
+        }
+        pair()
+        see("Can't reach Mac or server")
+        mac.reply = { emptyList() }
+        tap("Try again")
+        tap("Paired machines")
+        see("Open now")
+        back()
+        see("Connecting to Mac or server…")
+        app.onActivity { bench.phone.isOnScreen = false }
+        see("Can't reach Mac or server")
+        mac.reply = usual
+        app.onActivity { bench.phone.isOnScreen = true }
+        tap("Try again")
         seePage()
     }
 
@@ -227,7 +254,7 @@ class RootViewTest {
     fun whatAnEarlierRunLeftIsDeletedAtTheStart() {
         val left = context.filesDir.resolve("web/left")
         assertTrue(left.mkdirs())
-        app.onActivity { it.setContent { RootView(bench.phone, false) {} } }
+        app.onActivity { it.setContent { RootView(bench.phone, false, oldestWebView = 0) {} } }
         waitUntil("the deleting") { !left.exists() }
     }
 

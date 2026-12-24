@@ -36,7 +36,10 @@ private enum class Sheet { Machines, Pairing }
  * them, once.
  */
 @Composable
-fun RootView(phone: Phone, wantsMachines: Boolean, onMachinesShown: () -> Unit) {
+fun RootView(
+    phone: Phone, wantsMachines: Boolean, oldestWebView: Int = MachinePage.OLDEST_WEB_VIEW,
+    onMachinesShown: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val storage = remember { WebStorage(context.filesDir.resolve("web"), context) }
@@ -67,7 +70,7 @@ fun RootView(phone: Phone, wantsMachines: Boolean, onMachinesShown: () -> Unit) 
         page?.close()
         page = null
         if (!hasAppeared || current == null) return@LaunchedEffect
-        val new = MachinePage(current.id, phone, storage, context)
+        val new = MachinePage(current.id, phone, storage, context, oldestWebView)
         new.onMachines = { sheet = Sheet.Machines }
         page = new
         new.open()
