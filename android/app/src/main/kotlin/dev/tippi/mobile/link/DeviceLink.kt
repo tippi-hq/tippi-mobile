@@ -61,12 +61,7 @@ class DeviceLink private constructor(
                 // It may have been unpaired again already.
                 if (secrets.secret(peer) == null) throw LinkException(LinkError.NotPaired)
             } catch (failure: LinkException) {
-                // The other device may think it worked. Ending it on both never leaves half a pairing.
-                try {
-                    unpair(peer)
-                } catch (_: LinkException) {
-                    // The relay is out of reach. This phone has still forgotten the other device.
-                }
+                undo(peer)
                 throw failure
             }
             return peer
@@ -92,9 +87,24 @@ class DeviceLink private constructor(
 
     private suspend fun join(code: ScannedCode): DeviceID {
         if (code.relay != relay) throw LinkException(LinkError.DifferentRelay)
-        request(RelayFrame.join(code.host, code.invite))
+        try {
+            request(RelayFrame.join(code.host, code.invite))
+        } catch (failure: LinkException) {
+            // It may have worked all the same, so this ends like any pairing that fails.
+            if (failure.error == LinkError.Closed || failure.error == LinkError.Timeout) undo(code.host)
+            throw failure
+        }
         pairing[code.host] = code.secret
         return code.host
+    }
+
+    /** The other device may think it worked. Ending it on both never leaves half a pairing. */
+    private suspend fun undo(peer: DeviceID) {
+        try {
+            unpair(peer)
+        } catch (_: LinkException) {
+            // The relay is out of reach. This phone has still forgotten the other device.
+        }
     }
 
     private suspend fun find(code: TypedCode): DeviceID {

@@ -102,6 +102,20 @@ class DeviceLinkTest {
     }
 
     @Test
+    fun anOldPairingOutlivesOnlyARefusal() = onMain { scope ->
+        val endings = listOf(null to LinkError.Closed, "invite_invalid" to LinkError.CodeUnknown)
+        for ((refusal, error) in endings) {
+            val relay = FakeRelay { frame, relay ->
+                if (refusal == null) relay.close() else relay.refuse(frame, refusal)
+            }
+            val mac = FakeMachine()
+            secrets.all[mac.id] = byteArrayOf(1)
+            assertFails(error) { connect(scope, relay).pair(mac.code()) }
+            assertEquals(refusal != null, mac.id in secrets.all)
+        }
+    }
+
+    @Test
     fun aPairingThatCannotBeSavedIsUndone() = onMain { scope ->
         val mac = FakeMachine()
         val relay = FakeRelay { frame, relay -> mac.answer(frame, relay, identity.deviceID) }
@@ -202,8 +216,15 @@ class DeviceLinkTest {
     fun aSilentRelayIsNotWaitedForForever() = onMain { scope ->
         val link = connect(scope, FakeRelay { _, _ -> })
         val answer = scope.async { link.unpair(FakeRelay.stranger) }
+        val mac = FakeMachine()
+        secrets.all[mac.id] = byteArrayOf(1)
+        val forgetful = connect(
+            scope, FakeRelay { frame, relay -> if (frame.type != "join") relay.ok(frame) })
+        val pairing = scope.async { forgetful.pair(mac.code()) }
         assertFails(LinkError.Timeout) { connect(scope, FakeRelay(isSilent = true) { _, _ -> }) }
         assertFails(LinkError.Timeout) { answer.await() }
+        assertFails(LinkError.Timeout) { pairing.await() }
+        assertTrue(secrets.all.isEmpty())
     }
 
     @Test
