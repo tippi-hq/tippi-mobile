@@ -13,7 +13,7 @@ final class MachinePage: NSObject {
   }
 
   static let scheme = "tippi-app"
-  private static let host = "app"
+  static let host = "app"
   static let address = URL(string: "\(scheme)://\(host)/")!  // A constant that is a valid address.
   private static let bridge = "tippiPhone"
 
@@ -26,6 +26,8 @@ final class MachinePage: NSObject {
   @ObservationIgnored private let phone: Phone
   @ObservationIgnored private let notices: Notices
   @ObservationIgnored private let saved: SavedUI
+  @ObservationIgnored private let loads: PageLoads
+  @ObservationIgnored private let files: PageFiles
   @ObservationIgnored private var version: WebUI?
   @ObservationIgnored private var isUpdating = false
   /// Where the page opens.
@@ -33,29 +35,24 @@ final class MachinePage: NSObject {
   @ObservationIgnored private var addressWatch: NSKeyValueObservation?
   /// The page's own requests over the bridge: its IDs, and those on the link.
   @ObservationIgnored private var requests: [String: String] = [:]
-  @ObservationIgnored private var loads: [ObjectIdentifier: Load] = [:]
 
-  /// Something the web view loads by address: a file of the page, or an image from the machine.
-  private struct Load {
-    let task: any WKURLSchemeTask
-    /// A new task can get the key of one that has gone.
-    let id = UUID()
-    var request: String?
-  }
-
-  init(_ machine: DeviceID, on phone: Phone, storage: WebStorage, notices: Notices = .shared) {
+  init(
+    _ machine: DeviceID, on phone: Phone, storage: WebStorage, notices: Notices = .shared,
+    picked: PickedFiles = .shared, inbox: SharedInbox = .shared, screen: (any FileScreen)? = nil
+  ) {
     self.machine = machine
     self.phone = phone
     self.notices = notices
     saved = SavedUI(in: storage.folder(for: machine)) { [weak phone] path in
       try await phone?.download(path, from: machine) ?? { throw LinkError.closed }()
     }
+    loads = PageLoads(from: machine, on: phone, saved: saved, picked: picked)
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = storage.websiteData(for: machine)
     configuration.allowsInlineMediaPlayback = true
-    let handlers = WeakHandlers()
-    configuration.setURLSchemeHandler(handlers, forURLScheme: Self.scheme)
-    configuration.userContentController.add(handlers, name: Self.bridge)
+    configuration.setURLSchemeHandler(loads, forURLScheme: Self.scheme)
+    let handler = WeakHandler()
+    configuration.userContentController.add(handler, name: Self.bridge)
     // The same shape as Android's own bridge object, so the page needs to know only one.
     configuration.userContentController.addUserScript(
       WKUserScript(
@@ -66,8 +63,13 @@ final class MachinePage: NSObject {
           };
           """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     view = WKWebView(frame: .zero, configuration: configuration)
+    files = PageFiles(
+      of: machine, on: phone, screen: screen ?? SystemFileScreen(on: view), files: picked, inbox: inbox)
     super.init()
-    handlers.page = self
+    handler.page = self
+    // Nothing in the app leads away from a page that is empty, or that lacks a part.
+    loads.onMissingPart = { [weak self] in if let self, view.isLoading { state = .unreachable } }
+    inbox.onArrival = { [weak self] in self?.tell(SharedNews()) }
     view.navigationDelegate = self
     view.uiDelegate = self
     view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -91,6 +93,7 @@ final class MachinePage: NSObject {
     state = .opening
     do {
       version = try await saved.open()
+      loads.version = version
     } catch {
       state = .unreachable
       return
@@ -157,6 +160,13 @@ final class MachinePage: NSObject {
     case .refused(let id, let status): tell(PageAnswer(refusing: id, status: status))
     case .machines: onMachines()
     case .notifications(let id, let ask): Task { await answer(ask, id: id) }
+    case .pick(let id, let source, let original):
+      Task { tell(PickedAnswer(id: id, files: await files.pick(from: source, original: original))) }
+    case .shared(let id):
+      let shared = files.shared()
+      tell(SharedAnswer(id: id, files: shared.files, text: shared.text))
+    case .file(let id, let ask, let path, let name):
+      Task { tell(FileAnswer(id: id, status: await files.hand(path, named: name, to: ask))) }
     case nil: break
     }
   }
@@ -172,85 +182,6 @@ final class MachinePage: NSObject {
     view.callAsyncJavaScript(
       "window.\(Self.bridge).onmessage?.({ data })",
       arguments: ["data": String(decoding: data, as: UTF8.self)], in: nil, in: .page)
-  }
-
-  // MARK: Loading by address
-
-  fileprivate func start(_ task: any WKURLSchemeTask) {
-    guard let url = task.request.url, url.host() == Self.host, task.request.httpMethod == "GET"
-    else { return task.didFailWithError(URLError(.unsupportedURL)) }
-    let key = ObjectIdentifier(task)
-    let load = Load(task: task)
-    loads[key] = load
-    if url.path().hasPrefix("/v1/") {
-      self.load(url, key)
-    } else {
-      Task { await loadFile(url.path(percentEncoded: false), url, key, load.id) }
-    }
-  }
-
-  fileprivate func stop(_ task: any WKURLSchemeTask) {
-    // Nothing may be said to a task after this, or WebKit ends the app.
-    if let request = loads.removeValue(forKey: ObjectIdentifier(task))?.request {
-      phone.cancel(request)
-    }
-  }
-
-  private func loadFile(_ path: String, _ url: URL, _ key: ObjectIdentifier, _ id: UUID) async {
-    guard let version, let file = version.file(at: path) else { return respond(url, key, 404) }
-    let content = try? await saved.content(of: file)
-    guard loads[key]?.id == id else { return }
-    guard let content else {
-      loads.removeValue(forKey: key)?.task.didFailWithError(URLError(.notConnectedToInternet))
-      // Nothing in the app leads away from a page that is empty, or that lacks a part.
-      if view.isLoading { state = .unreachable }
-      return
-    }
-    let headers = [
-      "content-type": file.type, "content-security-policy": version.policy,
-      "x-content-type-options": "nosniff", "cache-control": "no-store",
-      // Websites that a page takes images from needn't know where it is.
-      "referrer-policy": "no-referrer",
-    ]
-    respond(url, key, 200, headers, content)
-  }
-
-  private func respond(
-    _ url: URL, _ key: ObjectIdentifier, _ status: Int, _ headers: [String: String] = [:],
-    _ content: Data = Data()
-  ) {
-    guard let task = loads.removeValue(forKey: key)?.task,
-      let response = HTTPURLResponse(
-        url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
-    else { return }
-    task.didReceive(response)
-    task.didReceive(content)
-    task.didFinish()
-  }
-
-  /// Images and other files that agents made, as they come from the machine.
-  private func load(_ url: URL, _ key: ObjectIdentifier) {
-    let query = url.query().map { "?\($0)" } ?? ""
-    var request = Request(path: url.path() + query)
-    request.headers["range"] = loads[key]?.task.request.value(forHTTPHeaderField: "Range")
-    loads[key]?.request = phone.ask(request, of: machine) { [weak self] answer in
-      guard let self, let task = loads[key]?.task else { return }
-      switch answer {
-      case .started(let status, let headers):
-        guard
-          let response = HTTPURLResponse(
-            url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
-        else { return }
-        task.didReceive(response)
-      case .content(let content): task.didReceive(Data(content))
-      case .ended:
-        loads[key] = nil
-        task.didFinish()
-      case .lost:
-        loads[key] = nil
-        task.didFailWithError(URLError(.networkConnectionLost))
-      }
-    }
   }
 }
 
@@ -303,13 +234,10 @@ extension MachinePage: UIScrollViewDelegate {
   }
 }
 
-/// WebKit keeps its handlers as long as the web view, which the page owns: without this, neither would go.
+/// WebKit keeps its handler as long as the web view, which the page owns: without this, neither would go.
 @MainActor
-private final class WeakHandlers: NSObject, WKURLSchemeHandler, WKScriptMessageHandler {
+private final class WeakHandler: NSObject, WKScriptMessageHandler {
   weak var page: MachinePage?
-
-  func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) { page?.start(task) }
-  func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) { page?.stop(task) }
 
   func userContentController(
     _ controller: WKUserContentController, didReceive message: WKScriptMessage

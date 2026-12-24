@@ -7,7 +7,7 @@
 	objects = {
 		719910000000000000000001 /* Tippi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tippi.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		719910000000000000000002 /* TippiUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TippiUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		719910000000000000000003 /* Tippi */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (719910000000000000000050 /* TippiNotifications */, ); path = Tippi; sourceTree = "<group>"; };
+		719910000000000000000003 /* Tippi */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (719910000000000000000050 /* TippiNotifications */, 719910000000000000000060 /* TippiShare */, ); path = Tippi; sourceTree = "<group>"; };
 		719910000000000000000050 /* TippiNotifications */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -39,6 +39,17 @@
 			);
 			target = 719910000000000000000052 /* TippiNotifications */;
 		};
+		719910000000000000000060 /* TippiShare */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Files/ItemProvider.swift,
+				Files/LocalFile.swift,
+				Files/SharedFolder.swift,
+			);
+			target = 719910000000000000000062 /* TippiShare */;
+		};
+		719910000000000000000061 /* TippiShare */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TippiShare; sourceTree = "<group>"; };
+		719910000000000000000063 /* TippiShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TippiShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		719910000000000000000051 /* TippiNotifications */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TippiNotifications; sourceTree = "<group>"; };
 		719910000000000000000053 /* TippiNotifications.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TippiNotifications.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		719910000000000000000004 /* TippiUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TippiUITests; sourceTree = "<group>"; };
@@ -50,6 +61,7 @@
 			children = (
 				719910000000000000000003 /* Tippi */,
 				719910000000000000000051 /* TippiNotifications */,
+				719910000000000000000061 /* TippiShare */,
 				719910000000000000000031 /* TippiTests */,
 				719910000000000000000004 /* TippiUITests */,
 				719910000000000000000032 /* test-vectors */,
@@ -62,6 +74,7 @@
 			children = (
 				719910000000000000000001 /* Tippi.app */,
 				719910000000000000000053 /* TippiNotifications.appex */,
+				719910000000000000000063 /* TippiShare.appex */,
 				719910000000000000000030 /* TippiTests.xctest */,
 				719910000000000000000002 /* TippiUITests.xctest */,
 			);
@@ -81,6 +94,7 @@
 			);
 			dependencies = (
 				719910000000000000000055,
+				719910000000000000000065,
 			);
 			fileSystemSynchronizedGroups = (
 				719910000000000000000003 /* Tippi */,
@@ -114,6 +128,26 @@
 			);
 			productName = TippiNotifications;
 			productReference = 719910000000000000000053;
+			productType = "com.apple.product-type.app-extension";
+		};
+		719910000000000000000062 /* TippiShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 719910000000000000000067;
+			buildPhases = (
+				719910000000000000000068,
+				719910000000000000000069,
+				71991000000000000000006A,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				719910000000000000000061 /* TippiShare */,
+			);
+			name = TippiShare;
+			productName = TippiShare;
+			productReference = 719910000000000000000063;
 			productType = "com.apple.product-type.app-extension";
 		};
 		719910000000000000000008 /* TippiUITests */ = {
@@ -190,6 +224,7 @@
 			targets = (
 				719910000000000000000007 /* Tippi */,
 				719910000000000000000052 /* TippiNotifications */,
+				719910000000000000000062 /* TippiShare */,
 				719910000000000000000033 /* TippiTests */,
 				719910000000000000000008 /* TippiUITests */,
 			);
@@ -304,6 +339,27 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		719910000000000000000068 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		719910000000000000000069 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		71991000000000000000006A = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		719910000000000000000054 = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -311,10 +367,24 @@
 			dstSubfolderSpec = 13;
 			files = (
 				71991000000000000000005D /* TippiNotifications.appex */,
+				71991000000000000000006D /* TippiShare.appex */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		71991000000000000000005D /* TippiNotifications.appex */ = {isa = PBXBuildFile; fileRef = 719910000000000000000053 /* TippiNotifications.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		71991000000000000000006D /* TippiShare.appex */ = {isa = PBXBuildFile; fileRef = 719910000000000000000063 /* TippiShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		719910000000000000000065 = {
+			isa = PBXTargetDependency;
+			target = 719910000000000000000062 /* TippiShare */;
+			targetProxy = 719910000000000000000066;
+		};
+		719910000000000000000066 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 719910000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 719910000000000000000062;
+			remoteInfo = TippiShare;
+		};
 		719910000000000000000055 = {
 			isa = PBXTargetDependency;
 			target = 719910000000000000000052 /* TippiNotifications */;
@@ -366,6 +436,42 @@
 			buildConfigurations = (
 				71991000000000000000005E /* Debug */,
 				71991000000000000000005F /* Release */,
+			);
+			defaultConfigurationName = Release;
+		};
+		71991000000000000000006E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = tippi;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.tippi.mobile.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		71991000000000000000006F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Share-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = tippi;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.tippi.mobile.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		719910000000000000000067 /* TippiShare */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				71991000000000000000006E /* Debug */,
+				71991000000000000000006F /* Release */,
 			);
 			defaultConfigurationName = Release;
 		};
@@ -422,7 +528,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = tippi;
-				INFOPLIST_KEY_NSCameraUsageDescription = "tippi uses the camera to scan the pairing code on your Mac or server.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "tippi uses the camera to scan the pairing code on your Mac or server, and to take photos for your agents.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "tippi saves a photo or video to your library when you ask it to.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.tippi.mobile;
@@ -439,7 +546,8 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = tippi;
-				INFOPLIST_KEY_NSCameraUsageDescription = "tippi uses the camera to scan the pairing code on your Mac or server.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "tippi uses the camera to scan the pairing code on your Mac or server, and to take photos for your agents.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "tippi saves a photo or video to your library when you ask it to.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.tippi.mobile;
