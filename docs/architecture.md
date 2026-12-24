@@ -105,7 +105,7 @@ is an HTTP request in all but its wrapping.
   so with `cancel`, and a `part` for a request that a device doesn't know gets a `cancel` too. The phone may
   repeat a `GET` by itself. For anything else it says that it doesn't know whether it worked.
 - **Limits:** 32 open requests for each phone, 1 MB and 100 parts for a request, 10 MB for an answer, and one
-  stream of events, of which the newest counts. Larger files wait for step 6, which sends them another way.
+  stream of events, of which the newest counts. A larger file goes in pieces: see Files.
 - **What the engine answers by itself**, with only a status: 400 for a request it can't read or that lost a
   part, 408 when the next part takes 45 seconds, 413 when it or its answer is too large, 429 for one too many
   at once, and 500 when the answer failed before it started.
@@ -143,6 +143,8 @@ switches, pairs and unpairs.
 the system ask the user, or `settings` to open the phone's settings for the app. The app answers with
 `notifications`, the same `id` and `ask`, and a `permission`: `granted`, `denied` or `undetermined`.
 
+`pick`, `shared` and `file` are about files on the phone: see Files.
+
 ### The saved web UI
 
 - `GET /v1/web-ui` answers with `policy`, the content security policy that every page of it runs under, and
@@ -153,6 +155,50 @@ the system ask the user, or `settings` to open the phone's settings for the app.
 - **The web UI from one machine can reach only that machine.** Otherwise a machine that has been broken
   into could use the phone to control all the others. Showing several machines in one list therefore needs
   a web UI that tippi signed. A copy that someone built themselves stays with its own machine.
+
+## Files
+
+Files go over the encrypted link like everything else, in pieces of at most 1 MB. A file can be 50 MB, which is
+what the engine takes from the computer too. Larger ones have to wait until the relay can transfer files, or
+until devices link directly.
+
+### To the machine
+
+1. `PUT /v1/uploads/<id>?at=<offset>` adds a piece, as `application/octet-stream`. `<id>` is a UUID the page makes
+   up. The answer is `{ "size": … }`, all that the engine has. The same piece again changes nothing.
+   A piece that would leave a hole gets a 409.
+2. `GET /v1/uploads/<id>` answers with the same `size`, or 0 for one it doesn't know. So an upload that was cut
+   off goes on where it was, also after the app was closed.
+3. `POST /v1/sessions/<chat>/uploads?name=…&upload=<id>` attaches it to the chat, as if it had come in one piece.
+   Asked again, because the answer was lost, it answers the same and attaches nothing twice.
+
+The engine deletes what nobody attached after a day, and keeps at most 1 GB of it.
+
+### From the phone's own apps
+
+The page decides what to do with a file. The app gets it, because only the app can.
+
+- **`pick`** has the user pick files. `from` is `photos`, `camera` or `files`, and `original: true` leaves them as
+  they are. The app answers with `picked`, the same `id`, and `files`: each a `name`, `type`, `size` and
+  `path`. The list is empty if the user picked none.
+- **The page reads `path` from its own address,** `/picked/<random>`, like any file of its own. The app deletes the
+  file once it was read, and whatever is left the next time it starts. A file over 50 MB has no `path`, so the page
+  can say so.
+- **Photos become JPEGs** of at most 2,000 pixels a side, and videos 720p, unless they are smaller already.
+  That also drops where they were taken. `original` keeps everything.
+- **`shared`** asks what other apps have shared with tippi: `files` as above, and `text`. The app also says `shared`
+  without an `id` when something new arrives, and the page then asks. The page lets the user pick a new or an
+  existing chat, and puts it in the message box. **Nothing is sent until the user sends it.**
+- On an iPhone, sharing goes through an extension, which leaves the files in a folder that it has in common with
+  the app (an App Group). iOS gives it no way to open the app, so it says to open tippi. On Android the app itself
+  opens.
+
+### To the phone's own apps
+
+**`file`** opens or saves a file from the machine: `ask` is `open` or `save`, with the `path` to `GET` and a `name`.
+The app fetches it in pieces, with `range`, and hands it to the system: a preview that can share it on an iPhone, or
+whichever app the user picks on Android. It answers with `file`, the same `id`, and `status`: `done`, `cancelled`,
+`too-large` or `failed`. It only fetches from `/v1/projects/`, and keeps the file no longer than that takes.
 
 ## Push
 
@@ -209,6 +255,8 @@ when it gets a data message, and has 20.
 | iOS 17 and Android 10 or later | Set in tippi's feature spec |
 | On Android, Google's own libraries for push and Play Integrity | Google offers no other way to either. Their licences are the exception in `AGENTS.md`. The ones for analytics stay out, and the metrics that Firebase can export stay off |
 | The values of tippi's Firebase project come from whoever builds the app | They are no secret, but only the real app can use them. Without them the app works, and nothing can wake it |
+| Files go in pieces over the link, up to 50 MB | It needs nothing new in the relay, and carries nearly everything people send from a phone. A relay is no place for more, so larger files wait for its own file transfer |
+| Media is shrunk by the app, not the page | A web view can't re-encode video, or read every photo a phone takes |
 | Copies built by others can't be woken by push | App Attest and Play Integrity tell tippi's relay which app asks to be. They can't prove more than that: a relay can't tell a phone from a computer, and nothing proves what a computer runs. So a copy can still pair and connect |
 
 ## Open questions
