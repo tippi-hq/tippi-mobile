@@ -10,6 +10,8 @@ import WebKit
   private let bench: PhoneBench
   private let mac = FakeMachine()
   private let page: MachinePage
+  private let screen = FakeScreen()
+  private let inbox: SharedInbox
   private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   private static let policy = "default-src 'self' 'unsafe-inline'; frame-src * data:"
 
@@ -75,7 +77,11 @@ import WebKit
     board.allows = .denied
     let notices = Notices()
     notices.start(bench.phone, board: board)
-    page = MachinePage(mac.id, on: bench.phone, storage: WebStorage(in: folder), notices: notices)
+    let picked = PickedFiles(in: folder.appending(path: "picked"))
+    inbox = SharedInbox(SharedFolder(at: folder.appending(path: "shares")), files: picked)
+    page = MachinePage(
+      mac.id, on: bench.phone, storage: WebStorage(in: folder), notices: notices, picked: picked,
+      inbox: inbox, screen: screen)
     await page.open()
     while try await js("document.title") as? String != "page" { try await Task.sleep(for: .milliseconds(20)) }
   }
@@ -259,6 +265,42 @@ import WebKit
     let answer = try await heard(1).first as? [String: String]
     #expect(answer?["type"] == "notifications" && answer?["id"] == "a")
     #expect(answer?["ask"] == "permission" && answer?["permission"] == "denied")
+  }
+
+  @Test func whatTheUserPicksCanBeReadOnce() async throws {
+    let content = Bytes(repeating: 7, count: 3_000_000)
+    screen.picks = [(name: "a.html", content: content)]
+    try await js("ask({ type: 'pick', id: 'a', from: 'files' })")
+    let answer = try #require(try await heard(1).first as? [String: Any])
+    #expect(answer["type"] as? String == "picked" && answer["id"] as? String == "a")
+    let file = try #require((answer["files"] as? [[String: Any]])?.first)
+    #expect(file["name"] as? String == "a.html" && file["size"] as? Int == content.count)
+    let path = try #require(file["path"] as? String)
+    #expect(try await js("(await (await fetch('\(path)')).blob()).size") as? Int == content.count)
+    #expect(try await js("(await fetch('\(path)')).status") as? Int == 404)
+  }
+
+  @Test func whatIsPickedNeverRunsAsPartOfThePage() async throws {
+    screen.picks = [(name: "a.html", content: Bytes("<script>parent.stolen = 1</script>".utf8))]
+    try await js("ask({ type: 'pick', id: 'a', from: 'files' })")
+    let files = try (await heard(1).first as? [String: Any])?["files"] as? [[String: Any]]
+    let path = try #require(files?.first?["path"] as? String)
+    try await js("document.body.append(Object.assign(document.createElement('iframe'), { src: '\(path)' }))")
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(try await js("window.stolen ?? 'safe'") as? String == "safe")
+  }
+
+  @Test func thePageHearsOfWhatIsSharedAndTakesItOnce() async throws {
+    let shares = SharedFolder(at: folder.appending(path: "shares"))
+    try shares.add(try shares.makeDraft(), text: "https://example.com", files: [])
+    await inbox.look()
+    let news = try await heard(1).first as? [String: Any]
+    #expect(news?["type"] as? String == "shared" && news?["id"] == nil)
+    try await js("ask({ type: 'shared', id: 'a' })")
+    try await js("ask({ type: 'shared', id: 'b' })")
+    let answers = try await heard(3).dropFirst().compactMap { $0 as? [String: Any] }
+    #expect(answers.map { $0["id"] as? String } == ["a", "b"])
+    #expect(answers.map { $0["text"] as? String } == ["https://example.com", ""])
   }
 
   @Test func whatIsLeftOfAnUnpairedMachineIsDeleted() async throws {

@@ -10,6 +10,12 @@ protocol Asking: AnyObject {
 
 private let largestAnswer = 10 * 1024 * 1024
 
+/// An answer that has come in full, and is a success.
+struct WholeAnswer {
+  var headers: [String: String] = [:]
+  var content = Data()
+}
+
 extension Asking {
   func download(
     _ path: String, from machine: DeviceID, patience: Duration = .seconds(45)
@@ -17,33 +23,42 @@ extension Asking {
     try await fetch(Request(path: path), from: machine, patience: patience)
   }
 
-  /// Reads one whole answer. Gives up when nothing of it comes for a while, or if it isn't a success. With a
-  /// `limit`, all of it has to be there by then.
+  /// The content of an answer, as `answer` reads it.
   @discardableResult
   func fetch(
     _ request: Request, from machine: DeviceID, patience: Duration = .seconds(45),
     limit: Duration? = nil, largest: Int = largestAnswer
   ) async throws -> Data {
+    try await answer(to: request, from: machine, patience: patience, limit: limit, largest: largest).content
+  }
+
+  /// Reads one whole answer. Gives up when nothing of it comes for a while, or if it isn't a success. With a
+  /// `limit`, all of it has to be there by then.
+  func answer(
+    to request: Request, from machine: DeviceID, patience: Duration = .seconds(45),
+    limit: Duration? = nil, largest: Int = largestAnswer
+  ) async throws -> WholeAnswer {
     var id: String?
     do {
-      let content: Bytes = try await result { completion in
+      return try await result { completion in
         let answer = Pending(completion)
-        var content: Bytes = []
+        var whole = WholeAnswer()
         answer.expire(after: limit ?? patience)
         let renew = { if limit == nil { answer.expire(after: patience) } }
         id = ask(request, of: machine) {
           switch $0 {
-          case .started(200..<300, _): renew()
+          case .started(200..<300, let headers):
+            whole.headers = headers
+            renew()
           case .started: answer.end(.failure(.refused))
           case .content(let more):
-            content += more
-            if content.count > largest { answer.end(.failure(.refused)) } else { renew() }
-          case .ended: answer.end(.success(content))
+            whole.content += more
+            if whole.content.count > largest { answer.end(.failure(.refused)) } else { renew() }
+          case .ended: answer.end(.success(whole))
           case .lost: answer.end(.failure(.closed))
           }
         }
       }
-      return Data(content)
     } catch {
       // Nobody waits for the rest.
       if let id { cancel(id) }

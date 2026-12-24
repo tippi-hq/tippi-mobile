@@ -10,10 +10,24 @@ enum PageMessage: Equatable {
   /// Opens the app's own list of paired machines.
   case machines
   case notifications(id: String, AboutNotifications)
+  /// Has the user pick files. `original` leaves photos and videos as they are.
+  case pick(id: String, from: Source, original: Bool)
+  /// Asks for what other apps have shared.
+  case shared(id: String)
+  /// Opens or saves a file of the machine's.
+  case file(id: String, AboutFile, path: String, name: String)
 
   /// What the page wants to know or do about notifications.
   enum AboutNotifications: String, Codable {
     case permission, request, settings
+  }
+
+  enum Source: String, Codable {
+    case photos, camera, files
+  }
+
+  enum AboutFile: String, Codable {
+    case open, save
   }
 
   private struct Format: Decodable {
@@ -23,7 +37,10 @@ enum PageMessage: Equatable {
     var path: String?
     var headers: [String: String]?
     var body: String?
-    var ask: AboutNotifications?
+    var ask: String?
+    var from: Source?
+    var original: Bool?
+    var name: String?
   }
 
   private static let methods: Set = ["GET", "POST", "PUT", "PATCH", "DELETE"]
@@ -38,8 +55,19 @@ enum PageMessage: Equatable {
     switch message.type {
     case "machines": self = .machines
     case "notifications":
-      guard let id = message.id, let ask = message.ask else { return nil }
+      guard let id = message.id, let ask = message.ask.flatMap(AboutNotifications.init) else { return nil }
       self = .notifications(id: id, ask)
+    case "pick":
+      guard let id = message.id, let from = message.from else { return nil }
+      self = .pick(id: id, from: from, original: message.original ?? false)
+    case "shared":
+      guard let id = message.id else { return nil }
+      self = .shared(id: id)
+    case "file":
+      guard let id = message.id, let ask = message.ask.flatMap(AboutFile.init), let path = message.path,
+        let name = message.name
+      else { return nil }
+      self = .file(id: id, ask, path: path, name: name)
     case "cancel":
       guard let id = message.id else { return nil }
       self = .cancel(id: id)
@@ -99,4 +127,36 @@ struct NotificationsAnswer: Encodable {
   let id: String
   let ask: PageMessage.AboutNotifications
   let permission: Notices.Permission
+}
+
+/// What the user picked.
+struct PickedAnswer: Encodable {
+  let type = "picked"
+  let id: String
+  let files: [PhoneFile]
+}
+
+/// What other apps have shared.
+struct SharedAnswer: Encodable {
+  let type = "shared"
+  let id: String
+  let files: [PhoneFile]
+  let text: String
+}
+
+/// Says that there is something to ask for.
+struct SharedNews: Encodable {
+  let type = "shared"
+}
+
+/// What came of opening or saving a file.
+struct FileAnswer: Encodable {
+  enum Status: String, Encodable {
+    case done, cancelled, failed
+    case tooLarge = "too-large"
+  }
+
+  let type = "file"
+  let id: String
+  let status: Status
 }
