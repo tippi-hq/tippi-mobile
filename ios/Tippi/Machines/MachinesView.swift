@@ -3,7 +3,11 @@ import SwiftUI
 /// The machines this phone is paired with.
 struct MachinesView: View {
   let phone: Phone
-  @Binding var isAdding: Bool
+  /// The one whose web UI is open.
+  let current: DeviceID?
+  let onChoose: (Machine) -> Void
+  let onPairAnother: () -> Void
+  @Environment(\.dismiss) private var dismiss
   @State private var unpairing: Machine?
   @State private var couldNotSave = false
 
@@ -11,19 +15,27 @@ struct MachinesView: View {
     NavigationStack {
       List(phone.machines.all) { machine in
         HStack {
-          Text(machine.shownName).foregroundStyle(.strong)
-          Spacer()
+          Button { onChoose(machine) } label: {
+            HStack {
+              Text(machine.shownName).foregroundStyle(.strong)
+              if machine.id == current {
+                Image(systemName: "checkmark").foregroundStyle(.faint).accessibilityLabel("Open now")
+              }
+              Spacer()
+            }
+            .contentShape(.rect)
+          }
           Button("Unpair") { unpairing = machine }
-            // Otherwise a tap anywhere in the row counts.
-            .buttonStyle(.borderless)
             .foregroundStyle(.danger)
             .accessibilityLabel("Unpair \(machine.shownName)")
         }
+        // Otherwise a tap anywhere in the row counts for both.
+        .buttonStyle(.borderless)
       }
       .navigationTitle("Paired")
-      .toolbar { Button("Pair another", systemImage: "plus") { isAdding = true } }
-      .sheet(isPresented: $isAdding, onDismiss: phone.clearFailure) {
-        PairingView(phone: phone).modifier(PairingQuestion(phone: phone))
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+        ToolbarItem { Button("Pair another", systemImage: "plus", action: onPairAnother) }
       }
       .alert(
         "Unpair \(unpairing?.shownName ?? "")?", isPresented: .constant(unpairing != nil),
@@ -48,5 +60,5 @@ struct MachinesView: View {
 }
 
 extension Machine {
-  fileprivate var shownName: String { name ?? "Mac or server" }
+  var shownName: String { name ?? "Mac or server" }
 }

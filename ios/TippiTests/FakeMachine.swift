@@ -9,6 +9,8 @@ final class FakeMachine {
   private(set) var isPaired = false
   /// Messages it has decrypted.
   private(set) var received: [Message?] = []
+  /// What it says back to a message, once that has arrived.
+  var reply: (Message) -> [Message] = { _ in [] }
   /// The secret for connecting again, once paired.
   private(set) var pairSecret: Bytes?
   /// Never the same one twice, because the app remembers the codes it has tried.
@@ -40,12 +42,24 @@ final class FakeMachine {
         let envelope = frame.payload.flatMap(Bytes.init(base64URL:)).flatMap(Envelope.init)
       else { return relay.reply("error", to: frame) { $0.code = "not_paired" } }
       relay.reply("ok", to: frame)
+      let count = received.count
       if let answer = answer(envelope, from: phone) { relay.pass(answer, from: id) }
+      if received.count > count, let message = received.last ?? nil {
+        for reply in reply(message) { say(reply, over: relay) }
+      }
       return
     default:
       break
     }
     relay.reply("ok", to: frame)
+  }
+
+  func say(_ message: Message, over relay: FakeRelay) {
+    guard let content = try? message.encoded(),
+      let envelope = try? session?.seal(
+        .record, Record(.message, messageID: Primitives.random(16), content: content).bytes)
+    else { return }
+    relay.pass(envelope, from: id)
   }
 
   private func answer(_ envelope: Envelope, from phone: DeviceID) -> Envelope? {

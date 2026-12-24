@@ -1,0 +1,37 @@
+import SwiftUI
+
+/// A machine's web UI on screen, or why there is none yet.
+struct MachinePageView: View {
+  let page: MachinePage
+  let machine: Machine
+  let onMachines: () -> Void
+
+  var body: some View {
+    switch page.state {
+    case .open:
+      // The page keeps clear of the edges itself, and makes room for the keyboard with the view.
+      WebViewHost(page: page).ignoresSafeArea(.container)
+    case .opening:
+      VStack(spacing: 24) {
+        ProgressView("Connecting to \(machine.shownName)…")
+        Button("Paired machines", action: onMachines)
+      }
+    case .unreachable:
+      ContentUnavailableView {
+        Label("Can't reach \(machine.shownName)", systemImage: "wifi.slash")
+      } description: {
+        Text("Check that tippi is open there, and that both are online.")
+      } actions: {
+        Button("Try again") { Task { await page.open() } }.buttonStyle(.borderedProminent)
+        Button("Paired machines", action: onMachines)
+      }
+    }
+  }
+}
+
+private struct WebViewHost: UIViewRepresentable {
+  let page: MachinePage
+
+  func makeUIView(context: Context) -> UIView { page.view }
+  func updateUIView(_ view: UIView, context: Context) {}
+}

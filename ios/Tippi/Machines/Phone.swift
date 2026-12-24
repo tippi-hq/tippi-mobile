@@ -48,6 +48,7 @@ final class Phone {
 
   @ObservationIgnored private let name: String
   @ObservationIgnored private let makeSocket: @MainActor (RelayAddress, DeviceID) -> any Socket
+  @ObservationIgnored private let requests = Requests()
   @ObservationIgnored private var attempt: Attempt?
   @ObservationIgnored private var retrying: Task<Void, Never>?
   /// How long to wait before the next try. It grows while connections fail or don't last.
@@ -109,6 +110,7 @@ final class Phone {
   /// Ends a pairing. The machine is told now, or else the next time the phone connects.
   func unpair(_ machine: Machine) throws {
     try machines.leave(machine.id)
+    requests.lose(machine.id)
     settle()
   }
 
@@ -123,6 +125,31 @@ final class Phone {
       guard let relay = current ?? Self.tippiRelay else { throw LinkError.refused }
       return relay
     }
+  }
+
+  // MARK: Requests
+
+  /// Asks a paired machine for something. Returns an ID to cancel it with.
+  func ask(_ request: Request, of machine: DeviceID, onAnswer: @escaping Requests.OnAnswer)
+    -> String
+  {
+    requests.ask(request, of: machine, over: { try await self.link() }, onAnswer: onAnswer)
+  }
+
+  /// Gives up on a request, and tells the machine to stop working on it.
+  func cancel(_ id: String) {
+    if let machine = requests.cancel(id) { stop(id, at: machine) }
+  }
+
+  private func link() async throws -> DeviceLink {
+    guard let relay = machines.relay else { throw LinkError.closed }
+    return try await connection(to: relay)
+  }
+
+  private func stop(_ id: String, at machine: DeviceID) {
+    guard let link = attempt?.link else { return }
+    // If it doesn't arrive, the machine finds out by itself that nobody is listening.
+    Task { try? await link.send(Message.cancel(id: id).encoded(), to: machine) }
   }
 
   // MARK: The connection
@@ -173,7 +200,10 @@ final class Phone {
         to: new.relay, as: machines.identity, secrets: machines,
         handlers: .init(
           onMessage: { [weak self] in self?.receive($1, from: $0, done: $2) },
-          onUnpaired: { [weak self] _ in self?.disconnectIfUnneeded() },
+          onUnpaired: { [weak self] in
+            self?.requests.lose($0)
+            self?.disconnectIfUnneeded()
+          },
           onClosed: { [weak self, weak new] in if let new { self?.ended(new) } }),
         over: new.socket)
       // It may have ended already, or something newer may count now.
@@ -195,6 +225,8 @@ final class Phone {
     let old = attempt
     // Cleared first, so that closing it doesn't count as something to recover from.
     attempt = nil
+    // Without one, those who ask are the ones waiting for the next.
+    if old != nil { requests.lose() }
     old?.link?.close()
     // Without a link it is still signing in. The relay would end this phone's newer connection for it.
     old?.socket.close()
@@ -207,6 +239,7 @@ final class Phone {
   private func ended(_ old: Attempt) {
     guard attempt === old else { return }
     attempt = nil
+    requests.lose()
     let hasLasted = ContinuousClock.now - old.startedAt > Self.pauses.longest
     pause = hasLasted ? Self.pauses.shortest : min(pause * 2, Self.pauses.longest)
     connect(after: pause)
@@ -250,10 +283,16 @@ final class Phone {
   }
 
   private func receive(_ message: Bytes, from machine: DeviceID, done: @MainActor () -> Void) {
-    if case .name(let name) = Message(message) {
+    let message = Message(message)
+    if case .name(let name) = message {
       // Not saying it arrived makes the machine send it again.
       guard (try? machines.rename(machine, to: name)) != nil else { return }
     }
     done()
+    guard let message, !requests.receive(message, from: machine) else { return }
+    switch message {
+    case .response(let id, _, _, _), .part(let id, _, _): stop(id, at: machine)
+    case .name, .request, .cancel: break
+    }
   }
 }
