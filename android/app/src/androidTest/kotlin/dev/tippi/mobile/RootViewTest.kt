@@ -22,8 +22,10 @@ import dev.tippi.mobile.machines.LockedFile
 import dev.tippi.mobile.machines.Message
 import dev.tippi.mobile.machines.PhoneBench
 import dev.tippi.mobile.push.ChatPlace
+import dev.tippi.mobile.push.FakeBoard
 import dev.tippi.mobile.push.NoticeOrigin
 import dev.tippi.mobile.push.Notices
+import dev.tippi.mobile.push.ReadyNotice
 import dev.tippi.mobile.push.notices
 import dev.tippi.mobile.web.FakeWebUI
 import dev.tippi.mobile.web.SavedUI
@@ -49,6 +51,7 @@ class RootViewTest {
     private val file = context.noBackupFilesDir.resolve("test phone")
     private val scope = MainScope()
     private val mac = FakeMachine()
+    private val board = FakeBoard()
     private lateinit var bench: PhoneBench
     private lateinit var notices: Notices
     private lateinit var app: ActivityScenario<MainActivity>
@@ -64,7 +67,7 @@ class RootViewTest {
             bench.serve(mac)
             FakeWebUI(HTML, emptyMap()).serve(mac)
             bench.phone.isOnScreen = true
-            notices = bench.notices()
+            notices = bench.notices(board)
             activity.setContent {
                 RootView(bench.phone, notices, wantsMachines, oldestWebView = 0) { wantsMachines = false }
             }
@@ -261,6 +264,27 @@ class RootViewTest {
         app.onActivity { bench.phone.unpair(bench.machines.all.first()) }
         see("Pair with your Mac or server")
         waitUntil("the deleting") { !folder.exists() }
+    }
+
+    @Test
+    fun unpairingTakesBackItsNotificationsAtOnce() {
+        val chat = requireNotNull(ChatPlace.of("01ARZ3NDEKTSV4RRFFQ69G5FAV"))
+        pair()
+        seePage()
+        app.onActivity {
+            board.add(ReadyNotice(NoticeOrigin(mac.id, "approval:1", chat), "Ada", "Send it?", null, true))
+            bench.phone.unpair(bench.machines.all.first())
+        }
+        waitUntil("the taking back") { board.all.isEmpty() }
+    }
+
+    @Test
+    fun onceTheScreenIsGoneNoChatIsInView() {
+        pair()
+        seePage()
+        app.onActivity { notices.visible = Notices.VisibleChat(mac.id, "01ARZ3NDEKTSV4RRFFQ69G5FAV") }
+        app.moveToState(Lifecycle.State.DESTROYED)
+        waitUntil("the forgetting") { notices.visible == null }
     }
 
     @Test

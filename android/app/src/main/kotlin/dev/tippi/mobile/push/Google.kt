@@ -1,6 +1,7 @@
 package dev.tippi.mobile.push
 
 import android.content.Context
+import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.android.play.core.integrity.IntegrityManagerFactory
 import com.google.android.play.core.integrity.IntegrityTokenRequest
@@ -21,7 +22,11 @@ class Google(private val context: Context) {
 
     /** Asks for the token. [PushService] is given it, each time and whenever it changes. */
     fun register() {
-        if (project != null) FirebaseMessaging.getInstance().register()
+        if (project == null) return
+        FirebaseMessaging.getInstance().register().addOnFailureListener {
+            // It is asked again the next time the app is opened. Only its kind, because the rest is Google's.
+            Log.w("tippi", "Google gave this phone no push token: ${it.javaClass.simpleName}")
+        }
     }
 
     suspend fun prove(hash: ByteArray): String {

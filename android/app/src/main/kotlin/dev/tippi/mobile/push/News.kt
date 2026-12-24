@@ -23,6 +23,7 @@ class News(val notices: List<Notice>, val withdrawn: List<String>) {
     companion object {
         /** As many as a machine keeps. More would bury the user in them. */
         private const val MOST = 50
+        private const val LONGEST_ID = 100
 
         /** Returns null unless all of it can be read. */
         fun parse(json: ByteArray): News? = readJson(json.decodeToString()) {
@@ -48,8 +49,11 @@ class News(val notices: List<Notice>, val withdrawn: List<String>) {
             val texts = buildMap {
                 fields { name -> if (peek() == JsonToken.STRING) put(name, nextString()) else skipValue() }
             }
+            val id = texts.getValue("id")
+            // A machine's own are far shorter, and Android ends an app that hands it too much.
+            require(id.length <= LONGEST_ID)
             return Notice(
-                texts.getValue("id"), texts.getValue("urgency"),
+                id, texts.getValue("urgency"),
                 requireNotNull(ChatPlace.of(texts.getValue("sessionId"), texts["focusId"])),
                 texts.getValue("title"), texts.getValue("body"))
         }
