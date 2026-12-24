@@ -168,11 +168,11 @@ until devices link directly.
    up. The answer is `{ "size": … }`, all that the engine has. The same piece again changes nothing.
    A piece that would leave a hole gets a 409.
 2. `GET /v1/uploads/<id>` answers with the same `size`, or 0 for one it doesn't know. So an upload that was cut
-   off goes on where it was, also after the app was closed.
+   off goes on where it was, also after the app was closed. Both answers also have the `attachment`, once there is one.
 3. `POST /v1/sessions/<chat>/uploads?name=…&upload=<id>` attaches it to the chat, as if it had come in one piece.
    Asked again, because the answer was lost, it answers the same and attaches nothing twice.
 
-The engine deletes what nobody attached after a day, and keeps at most 1 GB of it.
+The engine deletes what nobody attached after a day, and keeps at most 1 GB of it. A piece beyond that gets a 413.
 
 ### From the phone's own apps
 
@@ -186,9 +186,15 @@ The page decides what to do with a file. The app gets it, because only the app c
   can say so.
 - **Photos become JPEGs** of at most 2,000 pixels a side, and videos 720p, unless they are smaller already.
   That also drops where they were taken. `original` keeps everything.
-- **`shared`** asks what other apps have shared with tippi: `files` as above, and `text`. The app also says `shared`
-  without an `id` when something new arrives, and the page then asks. The page lets the user pick a new or an
-  existing chat, and puts it in the message box. **Nothing is sent until the user sends it.**
+- **What the phone can't read as a photo or a video stays as it is,** whatever its name says, and so do pictures that
+  aren't photos, such as a Photoshop file.
+- **`shared`** asks what other apps have shared with tippi. The answer has `files` as above, `text`, and `shares`, the
+  IDs of what it is made of. `waiting: true` says that the app is still making something smaller. The app also says
+  `shared` without an `id` when any of this changes, and the page then asks again.
+- **The app keeps what was shared until the page says `taken`,** with the `shares` that the user put in a chat or didn't
+  want after all. Until then it is there again for a page that was reloaded, or for that of another machine, and on
+  an iPhone also after the app was closed. The page lets the user pick a new or an existing chat, and puts it in
+  the message box. **Nothing is sent until the user sends it.**
 - On an iPhone, sharing goes through an extension, which leaves the files in a folder that it has in common with
   the app (an App Group). iOS gives it no way to open the app, so it says to open tippi. On Android the app itself
   opens.
@@ -198,8 +204,9 @@ The page decides what to do with a file. The app gets it, because only the app c
 **`file`** opens or saves a file from the machine: `ask` is `open` or `save`, with the `path` to `GET` and a `name`.
 The app fetches it in pieces, with `range`, and hands it to the system: a preview that can share it on an iPhone, or
 whichever app the user picks on Android. It answers with `file`, the same `id`, and `status`: `done`, `cancelled`,
-`too-large` or `failed`. It only fetches from `/v1/projects/`, and keeps the file no longer than that takes. One that
-another Android app has opened stays until tippi's next start, because that app may still be reading it.
+`too-large` or `failed`. It only fetches from `/v1/projects/`, by a path without `.` or `..` in it, and keeps
+the file no longer than that takes. One that another Android app has opened stays until tippi's next start, because
+that app may still be reading it.
 
 ## Push
 
