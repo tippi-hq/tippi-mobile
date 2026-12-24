@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tippi.mobile.link.ScannedCode
+import dev.tippi.mobile.push.NoticeOrigin
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as? TippiApp
@@ -36,7 +37,12 @@ class MainActivity : ComponentActivity() {
         // Android hands over the same link again after a rotation, and when reopened from recent apps.
         val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isOld) open(intent)
-        setContent { phone?.let { RootView(it, wantsMachines) { wantsMachines = false } } ?: KeysUnreadable() }
+        setContent {
+            val phone = phone
+            val notices = app?.notices
+            if (phone == null || notices == null) KeysUnreadable()
+            else RootView(phone, notices, wantsMachines) { wantsMachines = false }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -60,12 +66,17 @@ class MainActivity : ComponentActivity() {
     private fun open(intent: Intent) {
         // Any app can send this, so it only shows the list.
         if (intent.action == SHOW_MACHINES) wantsMachines = true
+        // Any app can send this one too, and it only leads to a chat.
+        if (intent.action == SHOW_CHAT) NoticeOrigin.of(intent.extras)?.let { app?.notices?.wanted = it }
         intent.dataString?.let(ScannedCode::parse)?.let { phone?.ask(it) }
     }
 
-    private companion object {
+    companion object {
         /** As in `shortcuts.xml`. */
-        const val SHOW_MACHINES = "dev.tippi.mobile.MACHINES"
+        private const val SHOW_MACHINES = "dev.tippi.mobile.MACHINES"
+
+        /** What a tapped notification asks for. */
+        const val SHOW_CHAT = "dev.tippi.mobile.CHAT"
     }
 }
 

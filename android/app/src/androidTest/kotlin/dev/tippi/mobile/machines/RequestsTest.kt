@@ -11,6 +11,7 @@ import dev.tippi.mobile.link.until
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -233,5 +234,32 @@ class RequestsTest {
         // The machine stops working on the ones that nobody waits for any more.
         val dropped = mac.asked.filter { it.path in setOf("/endless", "/silent", "/stops") }.map { it.id }
         until { mac.cancelled.containsAll(dropped) }
+    }
+
+    /** Each part would otherwise buy it more time. */
+    @Test
+    fun aSlowAnswerHasToBeWholeWithinTheLimit() = test { bench, mac ->
+        mac.reply = {
+            if (it is Message.Request) {
+                bench.scope.launch {
+                    for (number in 1..20) {
+                        delay(50.milliseconds)
+                        mac.say(Message.Next(it.id, number, content("a", more = number < 20)), bench.relays.last())
+                    }
+                }
+                listOf(Message.Response(it.id, 200, emptyMap(), content("a", more = true)))
+            } else emptyList()
+        }
+        assertFails(LinkError.Timeout) { bench.phone.fetch(Request("/slow"), mac.id, limit = 400.milliseconds) }
+    }
+
+    @Test
+    fun anAnswerCanBeAsLargeAsWasAskedForAndNoLarger() = test { bench, mac ->
+        mac.reply = {
+            if (it is Message.Request) listOf(Message.Response(it.id, 204, emptyMap(), content("1234")))
+            else emptyList()
+        }
+        assertEquals(4, bench.phone.fetch(Request("/v1/x"), mac.id, largest = 4).size)
+        assertFails(LinkError.Refused) { bench.phone.fetch(Request("/v1/x"), mac.id, largest = 3) }
     }
 }

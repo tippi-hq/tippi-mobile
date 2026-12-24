@@ -145,26 +145,36 @@ class Requests(
     }
 }
 
-private const val LARGEST_DOWNLOAD = 10 * 1024 * 1024
+private const val LARGEST_ANSWER = 10 * 1024 * 1024
 
-/** Reads one whole answer. Gives up when nothing of it comes for a while. */
-suspend fun Phone.download(
-    path: String, from: DeviceID, patience: Duration = 45.seconds,
+suspend fun Phone.download(path: String, from: DeviceID, patience: Duration = 45.seconds): ByteArray =
+    fetch(Request(path), from, patience)
+
+/**
+ * Reads one whole answer. Gives up when nothing of it comes for a while, or if it isn't a success. With a
+ * [limit], all of it has to be there by then.
+ */
+suspend fun Phone.fetch(
+    request: Request, from: DeviceID, patience: Duration = 45.seconds, limit: Duration? = null,
+    largest: Int = LARGEST_ANSWER,
 ): ByteArray = coroutineScope {
     val content = ByteArrayOutputStream()
     var id: String? = null
     try {
         finished { completion ->
             val download = Pending(this, completion)
-            download.expire(patience)
-            id = ask(Request(path), from) { answer ->
+            download.expire(limit ?: patience)
+            fun renew() {
+                if (limit == null) download.expire(patience)
+            }
+            id = ask(request, from) { answer ->
                 when (answer) {
                     is Answer.Started ->
-                        if (answer.status == 200) download.expire(patience) else download.end(LinkError.Refused)
+                        if (answer.status in 200..299) renew()
+                        else download.end(LinkError.Refused)
                     is Answer.Content -> {
                         content.write(answer.content)
-                        if (content.size() > LARGEST_DOWNLOAD) download.end(LinkError.Refused)
-                        else download.expire(patience)
+                        if (content.size() > largest) download.end(LinkError.Refused) else renew()
                     }
                     Answer.Ended -> download.end(null)
                     Answer.Lost -> download.end(LinkError.Closed)

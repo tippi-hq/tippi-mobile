@@ -27,6 +27,8 @@ import dev.tippi.mobile.link.LinkException
 import dev.tippi.mobile.machines.Answer
 import dev.tippi.mobile.machines.Phone
 import dev.tippi.mobile.machines.download
+import dev.tippi.mobile.push.ChatPlace
+import dev.tippi.mobile.push.Notices
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -36,7 +38,8 @@ import kotlinx.coroutines.withContext
 
 /** One machine's web UI, running in a web view. It reaches that machine and no other. */
 class MachinePage(
-    val machine: DeviceID, private val phone: Phone, storage: WebStorage, private val context: Context,
+    val machine: DeviceID, private val phone: Phone, private val notices: Notices, storage: WebStorage,
+    private val context: Context,
     private val oldestWebView: Int = OLDEST_WEB_VIEW,
 ) {
     enum class State {
@@ -72,6 +75,12 @@ class MachinePage(
         private set
     var onMachines: () -> Unit = {}
 
+    /** Called with the ID of the chat on screen, or null on any other of the page's screens. */
+    var onChat: (String?) -> Unit = {}
+
+    /** Where the page opens. */
+    private var start = "/"
+
     private val host = storage.host(machine)
     val address = "https://$host/"
     private val scope = MainScope()
@@ -101,9 +110,15 @@ class MachinePage(
             state = State.Unreachable
             return
         }
-        show()
+        load(start)
+        start = "/"
         state = State.Open
         update()
+    }
+
+    /** Shows a chat, now or as soon as the page opens. It only goes there, as following a link would. */
+    fun show(chat: ChatPlace) {
+        if (state == State.Open) load(chat.path) else start = chat.path
     }
 
     /** Opens the page after all, whatever becomes of the screen that this was asked on. */
@@ -140,10 +155,10 @@ class MachinePage(
         }
     }
 
-    private fun show() {
+    private fun load(path: String) {
         val view = view ?: newView().also { view = it }
         isLoading = true
-        view.loadUrl(address)
+        view.loadUrl("https://$host$path")
     }
 
     private fun forgetRequests() {
@@ -193,8 +208,16 @@ class MachinePage(
             is PageMessage.Refused -> reply(message.toPage())
             is PageMessage.Cancel -> requests.remove(message.id)?.let(phone::cancel)
             PageMessage.Machines -> onMachines()
+            is PageMessage.Notifications -> scope.launch { answer(message, reply) }
             null -> Unit
         }
+    }
+
+    private suspend fun answer(asked: PageMessage.Notifications, reply: (String) -> Unit) {
+        if (asked.ask == PageMessage.AboutNotifications.Settings) notices.openSettings()
+        val permission =
+            if (asked.ask == PageMessage.AboutNotifications.Request) notices.request() else notices.permission
+        reply(permission.toPage(asked))
     }
 
     // Loading by address
@@ -247,6 +270,8 @@ class MachinePage(
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             canGoBack = view.canGoBack()
+            val path = url.toUri().pathSegments
+            onChat(if (path.size == 2 && path[0] == "chat") path[1] else null)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -255,7 +280,7 @@ class MachinePage(
             view.destroy()
             this@MachinePage.view = null
             // Off screen it couldn't fetch what it lacks. `refresh` opens it later.
-            if (phone.isOnScreen) show() else state = State.Unreachable
+            if (phone.isOnScreen) load("/") else state = State.Unreachable
             return true
         }
     }

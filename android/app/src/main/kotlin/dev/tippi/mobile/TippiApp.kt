@@ -10,6 +10,11 @@ import dev.tippi.mobile.link.LinkException
 import dev.tippi.mobile.machines.LockedFile
 import dev.tippi.mobile.machines.Machines
 import dev.tippi.mobile.machines.Phone
+import dev.tippi.mobile.push.Google
+import dev.tippi.mobile.push.Notices
+import dev.tippi.mobile.push.PushRelay
+import dev.tippi.mobile.push.SystemBoard
+import dev.tippi.mobile.push.WakeKeys
 import kotlinx.coroutines.MainScope
 
 class TippiApp : Application() {
@@ -17,15 +22,24 @@ class TippiApp : Application() {
     var phone by mutableStateOf<Phone?>(null)
         private set
 
+    /** There as soon as the phone is. */
+    var notices: Notices? = null
+        private set
+
     /** Reads the keys, unless that has already worked. */
     fun openPhone() {
         if (phone != null) return
-        phone = try {
-            val machines = Machines(LockedFile(noBackupFilesDir.resolve("machines")))
-            val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
-            Phone(MainScope(), machines, name ?: Build.MODEL)
+        val machines = try {
+            Machines(LockedFile(noBackupFilesDir.resolve("machines")))
         } catch (_: LinkException) {
-            null
+            return
         }
+        val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+        val scope = MainScope()
+        val phone = Phone(scope, machines, name ?: Build.MODEL)
+        val google = Google(this)
+        val wakeKeys = WakeKeys(phone, PushRelay(google::prove))
+        notices = Notices(this, scope, phone, wakeKeys, SystemBoard(this), google::register)
+        this.phone = phone
     }
 }
