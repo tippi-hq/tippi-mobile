@@ -94,6 +94,20 @@ private final class Secrets: PeerSecrets {
     #expect(closed == 1)
   }
 
+  @Test(arguments: [(nil, LinkError.closed), ("invite_invalid", .codeUnknown)])
+  func anOldPairingOutlivesOnlyARefusal(refusal: String?, error: LinkError) async throws {
+    let relay = FakeRelay { frame, relay in
+      guard let refusal else { return relay.close() }
+      relay.reply("error", to: frame) { $0.code = refusal }
+    }
+    let mac = FakeMachine()
+    secrets.all[mac.id] = [1]
+    let link = try await connect(relay)
+    let code = PairingCode.scanned(try #require(mac.code()))
+    await #expect(throws: error) { try await link.pair(with: code) }
+    #expect(secrets.all.isEmpty == (refusal == nil))
+  }
+
   @Test func aPairingThatCannotBeSavedIsUndone() async throws {
     let mac = FakeMachine()
     let relay = FakeRelay { [identity] in mac.answer($0, over: $1, to: identity.deviceID) }
@@ -109,10 +123,18 @@ private final class Secrets: PeerSecrets {
   @Test func aSilentRelayIsNotWaitedForForever() async throws {
     let link = try await connect(FakeRelay { _, _ in })
     let answer = Task { try await link.unpair(FakeRelay.stranger) }
+    let mac = FakeMachine()
+    secrets.all[mac.id] = [1]
+    let forgetful = try await connect(
+      FakeRelay { frame, relay in if frame.type != "join" { relay.reply("ok", to: frame) } })
+    let code = PairingCode.scanned(try #require(mac.code()))
+    let pairing = Task { try await forgetful.pair(with: code) }
     await #expect(throws: LinkError.timeout) {
       _ = try await connect(FakeRelay(isSilent: true) { _, _ in })
     }
     await #expect(throws: LinkError.timeout) { try await answer.value }
+    await #expect(throws: LinkError.timeout) { try await pairing.value }
+    #expect(secrets.all.isEmpty)
   }
 
   @Test func aRelayMustChallengeProperly() async throws {
