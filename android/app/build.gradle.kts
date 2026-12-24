@@ -15,6 +15,10 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // From tippi's Firebase project. Without them the app works, but nothing can wake it.
+        for (name in listOf("google_app_id", "google_api_key", "project_id", "gcm_defaultSenderId")) {
+            providers.gradleProperty(name).orNull?.let { resValue("string", name, it) }
+        }
         // What phones use, and what emulators use.
         ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
     }
@@ -25,6 +29,7 @@ android {
     }
     sourceSets["androidTest"].assets.directories += "../../test-vectors"
     buildFeatures.compose = true
+    buildFeatures.resValues = true
     // OkHttp brings it for cookies, which this app has none of. Its licence is one we don't use.
     androidResources.ignoreAssetsPatterns += "PublicSuffixDatabase.list"
     buildTypes {
@@ -50,7 +55,9 @@ dependencies {
     implementation(libs.camera.compose)
     implementation(libs.camera.lifecycle)
     implementation(libs.coroutines.android)
+    implementation(libs.firebase.messaging)
     implementation(libs.okhttp)
+    implementation(libs.play.integrity)
     implementation(libs.webkit)
     implementation(libs.zxing.core)
     androidTestImplementation(platform(libs.compose.bom))

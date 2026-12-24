@@ -33,6 +33,10 @@ class PageMessageTest {
     fun theOthersAreReadToo() {
         assertEquals(PageMessage.Machines, PageMessage.parse("""{"type":"machines"}"""))
         assertEquals(PageMessage.Cancel("a"), PageMessage.parse("""{"type":"cancel","id":"a"}"""))
+        val asked = PageMessage.parse("""{"type":"notifications","id":"a","ask":"request"}""")
+        assertEquals(PageMessage.Notifications("a", PageMessage.AboutNotifications.Request), asked)
+        assertNull(PageMessage.parse("""{"type":"notifications","id":"a","ask":"send"}"""))
+        assertNull(PageMessage.parse("""{"type":"notifications","ask":"request"}"""))
     }
 
     @Test

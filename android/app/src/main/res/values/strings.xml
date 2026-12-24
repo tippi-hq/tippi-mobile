@@ -43,6 +43,9 @@
     <string name="page_try_again">Try again</string>
     <string name="page_needs_web_view">Android System WebView needs an update</string>
     <string name="page_needs_web_view_detail">Update it in the Play Store, then open tippi again.</string>
+    <string name="notices_urgent">Needs you</string>
+    <string name="notices_news">News</string>
+    <string name="notices_unnamed">There\'s news from one of your machines.</string>
     <string name="restart_phone">Restart your phone, then try again.</string>
     <string name="ok">OK</string>
     <string name="keys_unreadable">tippi can\'t read its keys</string>

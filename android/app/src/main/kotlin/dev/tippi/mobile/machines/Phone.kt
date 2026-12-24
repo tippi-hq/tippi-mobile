@@ -54,8 +54,11 @@ class Phone(
             field = value
             // The network may well be back, and someone is waiting now.
             pause = SHORTEST_PAUSE
-            if (value) settle() else disconnect()
+            if (value) settle() else if (visits == 0) disconnect()
         }
+
+    /** How many are using the link for a moment while the app isn't on screen. */
+    private var visits = 0
 
     /** One try at being connected, from opening to closing. Only the newest one counts. */
     private class Attempt(val relay: RelayAddress, val socket: Socket) {
@@ -140,6 +143,17 @@ class Phone(
         requests.cancel(id)?.let { stop(id, it) }
     }
 
+    /** Lets [work] use the link even if the app isn't on screen, which is so when a push arrives. */
+    suspend fun visit(work: suspend () -> Unit) {
+        visits += 1
+        try {
+            work()
+        } finally {
+            visits -= 1
+            if (visits == 0 && !isOnScreen) disconnect()
+        }
+    }
+
     private suspend fun link() = connection(machines.relay ?: throw LinkException(LinkError.Closed))
 
     private fun stop(id: String, machine: DeviceID) {
@@ -184,7 +198,7 @@ class Phone(
 
     /** Returns the connection to this relay, and opens it first if need be. */
     private suspend fun connection(relay: RelayAddress): DeviceLink {
-        if (!isOnScreen) throw LinkException(LinkError.Closed)
+        if (!isOnScreen && visits == 0) throw LinkException(LinkError.Closed)
         attempt?.let {
             if (it.relay == relay) return it.opening.await()
             disconnect()

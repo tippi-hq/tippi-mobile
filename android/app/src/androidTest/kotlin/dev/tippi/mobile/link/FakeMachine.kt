@@ -25,6 +25,7 @@ class FakeMachine {
     /** Shared through the code. A typed one takes an exchange first. */
     private var codeSecret = Primitives.random(32)
     private var responder: Responder? = null
+    private var isPairing = false
     private var session: Session? = null
 
     fun link(relay: String = "relay.example.com") =
@@ -65,14 +66,15 @@ class FakeMachine {
         Envelope.Kind.CodeStart -> answerCode(envelope, phone)
         Envelope.Kind.Hello -> {
             val purpose = Purpose.of(envelope)
-            val secret = if (purpose == Purpose.Pairing) codeSecret else pairSecret
+            isPairing = purpose == Purpose.Pairing
+            val secret = if (isPairing) codeSecret else pairSecret
             responder = if (purpose == null || secret == null) null
             else Responder.answer(HandshakeContext(identity, phone, purpose, secret), envelope)
             responder?.reply
         }
         Envelope.Kind.Finish -> responder?.complete(envelope)?.let { (established, welcome) ->
             session = established.session
-            pairSecret = established.pairSecret
+            if (isPairing) pairSecret = established.pairSecret
             welcome
         }
         Envelope.Kind.Record -> {
