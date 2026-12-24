@@ -60,6 +60,7 @@ encrypted link to each, and show tippi's web UI. Agents never run on the phone.
 | Job | iPhone | Android |
 | --- | --- | --- |
 | Key exchange (X-Wing) | libsodium 1.0.22 or later | libsodium 1.0.22 or later |
+| Signatures (Ed25519) | libsodium | libsodium. Older versions of Android may not offer it to apps |
 | Typed codes (CPace) | libsodium's ristretto255 | libsodium's ristretto255 |
 | AES-256-GCM | CryptoKit | The system's `javax.crypto` |
 | Keeping the keys | Keychain | Encrypted with an Android Keystore key |
@@ -97,7 +98,6 @@ If the relay answers that the two aren't paired, the other device has unpaired i
 
 Answer these here before writing the code they affect.
 
-- **Ed25519 on Android.** Older Android versions may not offer it to apps. libsodium does.
 - **Direct links with no page open.** WebRTC is in the web view, so a push would go through the relay.
 - **How much an iPhone can do when a push arrives.** Fetching, decrypting and showing the news has to
   fit the little time and memory iOS gives it. Try this early.
