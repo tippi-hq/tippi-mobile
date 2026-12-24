@@ -51,6 +51,7 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
+    implementation(libs.webkit)
     implementation(libs.zxing.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)

@@ -1,10 +1,13 @@
 package dev.tippi.mobile.machines
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -30,11 +34,12 @@ import dev.tippi.mobile.Question
 import dev.tippi.mobile.R
 import dev.tippi.mobile.WordButton
 import dev.tippi.mobile.Words
+import dev.tippi.mobile.link.DeviceID
 import dev.tippi.mobile.link.LinkException
 
-/** The machines this phone is paired with. */
+/** The machines this phone is paired with. [current] is the one whose web UI is open. */
 @Composable
-fun MachinesView(phone: Phone, onAdd: () -> Unit) {
+fun MachinesView(phone: Phone, current: DeviceID, onChoose: (Machine) -> Unit, onAdd: () -> Unit) {
     var unpairing by remember { mutableStateOf<Machine?>(null) }
     var couldNotSave by remember { mutableStateOf(false) }
     Column(
@@ -55,8 +60,17 @@ fun MachinesView(phone: Phone, onAdd: () -> Unit) {
             for (machine in phone.machines.all) {
                 val unpair = stringResource(R.string.machines_unpair_named, machine.shownName)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Words(
-                        machine.shownName, Modifier.weight(1f).padding(start = 12.dp), 16.sp, R.color.strong)
+                    Row(
+                        Modifier.weight(1f).clickable(role = Role.Button) { onChoose(machine) }
+                            .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Words(machine.shownName, Modifier.weight(1f, fill = false), 16.sp, R.color.strong)
+                        if (machine.id == current) {
+                            Words(stringResource(R.string.machines_open_now), color = R.color.faint)
+                        }
+                    }
                     WordButton(
                         stringResource(R.string.machines_unpair),
                         Modifier.semantics { contentDescription = unpair }, R.color.danger,
@@ -90,5 +104,5 @@ fun MachinesView(phone: Phone, onAdd: () -> Unit) {
     }
 }
 
-private val Machine.shownName: String
+val Machine.shownName: String
     @Composable get() = name ?: stringResource(R.string.machines_unnamed)

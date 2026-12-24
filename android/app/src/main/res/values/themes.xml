@@ -1,5 +1,7 @@
 <resources>
     <style name="Theme.Tippi" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/panel</item>
+        <!-- The web view tells its page to be light or dark by this. -->
+        <item name="android:isLightTheme">@bool/is_light</item>
     </style>
 </resources>

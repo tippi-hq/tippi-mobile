@@ -1,0 +1,271 @@
+package dev.tippi.mobile.web
+
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Color
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ServiceWorkerController
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import dev.tippi.mobile.link.DeviceID
+import dev.tippi.mobile.link.LinkException
+import dev.tippi.mobile.machines.Answer
+import dev.tippi.mobile.machines.Phone
+import dev.tippi.mobile.machines.download
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** One machine's web UI, running in a web view. It reaches that machine and no other. */
+class MachinePage(
+    val machine: DeviceID, private val phone: Phone, storage: WebStorage, private val context: Context,
+) {
+    enum class State {
+        Opening,
+        Open,
+
+        /** There is no copy yet, and the machine can't be reached. */
+        Unreachable,
+
+        /** The phone's web view is too old to tell the page from a frame in it. */
+        NeedsWebView,
+    }
+
+    var state by mutableStateOf(State.Opening)
+        private set
+
+    /** Null until the page opens. */
+    var view by mutableStateOf<WebView?>(null)
+        private set
+
+    /**
+     * Whether this version of the web view tells the page where the system bars are. Before, the page would
+     * be under them.
+     */
+    val knowsEdges
+        get() = WebView.getCurrentWebViewPackage()?.versionName?.substringBefore('.')?.toIntOrNull()
+            .let { it != null && it >= FIRST_WITH_EDGES }
+
+    /** Whether the page has a screen to go back to. */
+    var canGoBack by mutableStateOf(false)
+        private set
+    var onMachines: () -> Unit = {}
+
+    private val host = WebStorage.name(machine)
+    val address = "https://$host/"
+    private val scope = MainScope()
+    private val saved = SavedUI(storage.folder(machine)) { path ->
+        withContext(Dispatchers.Main) { phone.download(path, machine) }
+    }
+    private val loads = PageLoads(scope, machine, phone, saved)
+    private var isLoading = false
+    private var isUpdating = false
+
+    /** The page's own requests over the bridge: its IDs, and those on the link. */
+    private val requests = mutableMapOf<String, String>()
+
+    /** Opens the page, from the saved copy if there is one. Then looks for a newer version. */
+    suspend fun open() {
+        // Without the first there is no web view at all.
+        if (WebView.getCurrentWebViewPackage() == null ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        ) {
+            state = State.NeedsWebView
+            return
+        }
+        state = State.Opening
+        try {
+            loads.version = saved.open()
+        } catch (_: LinkException) {
+            state = State.Unreachable
+            return
+        }
+        show()
+        state = State.Open
+        update()
+    }
+
+    /** Tries again, or looks for a newer version, when the app is back on screen. */
+    suspend fun refresh() = when (state) {
+        State.Opening -> Unit
+        State.Open -> update()
+        State.Unreachable, State.NeedsWebView -> open()
+    }
+
+    /** Ends the page and whatever it still waits for. */
+    fun close() {
+        forgetRequests()
+        loads.end()
+        view?.destroy()
+        view = null
+    }
+
+    private suspend fun update() {
+        if (isUpdating) return
+        isUpdating = true
+        try {
+            // The relay carries only so many messages a second, and the page needs its own files first.
+            while (isLoading) delay(100.milliseconds)
+            saved.update()
+        } catch (_: LinkException) {
+            // Without the machine, the copy does until the next time.
+        } finally {
+            isUpdating = false
+        }
+    }
+
+    private fun show() {
+        val view = view ?: newView().also { view = it }
+        isLoading = true
+        view.loadUrl(address)
+    }
+
+    private fun forgetRequests() {
+        for (id in requests.values) phone.cancel(id)
+        requests.clear()
+    }
+
+    // The page is a program, and has passed the checks in SavedUI. `open` has looked for the feature.
+    @SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
+    private fun newView(): WebView {
+        val isDebuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        WebView.setWebContentsDebuggingEnabled(isDebuggable)
+        CookieManager.getInstance().setAcceptCookie(false)
+        // Their requests don't come through `Client`, and the network has no business with this address.
+        ServiceWorkerController.getInstance().serviceWorkerWebSettings.blockNetworkLoads = true
+        return WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.setGeolocationEnabled(false)
+            // It would tell Google about addresses, and those name the machine.
+            settings.safeBrowsingEnabled = false
+            setBackgroundColor(Color.TRANSPARENT)
+            webViewClient = Client()
+            WebViewCompat.addWebMessageListener(this, BRIDGE, setOf("https://$host")) {
+                    _, message, origin, isMainFrame, reply ->
+                // A frame can post messages too, and may be a page that an agent wrote.
+                if (isMainFrame && origin == "https://$host".toUri()) message.data?.let { receive(it, reply::postMessage) }
+            }
+        }
+    }
+
+    // The bridge
+
+    private fun receive(text: String, reply: (String) -> Unit) {
+        when (val message = PageMessage.parse(text)) {
+            is PageMessage.Request -> {
+                if (message.id in requests) return
+                requests[message.id] = phone.ask(message.request, machine) { answer ->
+                    if (answer == Answer.Ended || answer == Answer.Lost) requests -= message.id
+                    reply(answer.toPage(message.id))
+                }
+            }
+            is PageMessage.Refused -> reply(message.toPage())
+            is PageMessage.Cancel -> requests.remove(message.id)?.let(phone::cancel)
+            PageMessage.Machines -> onMachines()
+            null -> Unit
+        }
+    }
+
+    // Loading by address
+
+    private fun isPage(url: Uri) = url.scheme == "https" && url.encodedAuthority == host
+
+    /** Whether it is a made-up address, of this machine or another. The network must never hear of one. */
+    private fun isMadeUp(url: Uri) = url.host.orEmpty().endsWith(WebStorage.DOMAIN, ignoreCase = true)
+
+    private inner class Client : WebViewClient() {
+        /** Runs on the web view's own threads. */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url
+            val isFromMachine = url.encodedPath.orEmpty().startsWith("/v1/")
+            if (request.isForMainFrame) {
+                // Leaves the page where it is. Posting a form gets here without `shouldOverrideUrlLoading`.
+                if (!isPage(url) || isFromMachine || request.method != "GET") return PageLoads.nothing(204)
+                // Before the new page can ask for anything.
+                scope.launch { forgetRequests() }
+            }
+            return when {
+                !isPage(url) -> {
+                    val isWebsite = request.isForDocument && url.scheme !in FRAME_SCHEMES
+                    if (isWebsite || isMadeUp(url)) PageLoads.nothing(404) else null
+                }
+                request.method != "GET" -> PageLoads.nothing(404)
+                isFromMachine -> loads.fromMachine(request)
+                else -> loads.file(url.path.orEmpty()) {
+                    // Nothing in the app leads away from an empty page.
+                    if (request.isForMainFrame) state = State.Unreachable
+                }
+            }
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url
+            // Android asks about a frame only if its address isn't a website.
+            if (!request.isForMainFrame) return url.scheme !in FRAME_SCHEMES
+            // If it isn't one of the page's own screens, `shouldInterceptRequest` stops it.
+            if (isPage(url)) return false
+            // Only a tap may leave the app, not a script.
+            if (request.hasGesture()) openOutside(url)
+            return true
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            isLoading = false
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            canGoBack = view.canGoBack()
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            // The view can't be used again. Returning false would end the app.
+            close()
+            show()
+            return true
+        }
+    }
+
+    private fun openOutside(url: Uri) {
+        if (url.scheme !in setOf("https", "http", "mailto") || isMadeUp(url)) return
+        val intent = Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            // Nothing on this phone opens it, so there is nowhere to go.
+        }
+    }
+
+    private companion object {
+        const val BRIDGE = "tippiPhone"
+        const val FIRST_WITH_EDGES = 144
+
+        /** Frames show previews, and never a website. */
+        val FRAME_SCHEMES = setOf("about", "blob", "data")
+
+        /** Only what loads as a page of its own asks for HTML first, in the main frame or another. */
+        val WebResourceRequest.isForDocument
+            get() = requestHeaders.entries
+                .any { it.key.equals("accept", ignoreCase = true) && it.value.startsWith("text/html") }
+    }
+}

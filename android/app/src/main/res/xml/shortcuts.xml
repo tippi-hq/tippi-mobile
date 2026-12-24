@@ -1,0 +1,12 @@
+<!-- A way to the list of machines that no machine's page can block. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@mipmap/icon"
+        android:shortcutId="machines"
+        android:shortcutShortLabel="@string/machines_shortcut">
+        <intent
+            android:action="dev.tippi.mobile.MACHINES"
+            android:targetClass="dev.tippi.mobile.MainActivity"
+            android:targetPackage="dev.tippi.mobile" />
+    </shortcut>
+</shortcuts>

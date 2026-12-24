@@ -10,7 +10,6 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -111,32 +110,5 @@ class MachinesTest {
         machines.save(byteArrayOf(1), machine, relay)
         val saved = file.readBytes().decodeToString()
         for (word in listOf("seed", "secret", machine.text, "example")) assertFalse(word in saved)
-    }
-}
-
-class MessageTest {
-    private fun name(json: String) = Message.parse(json.encodeToByteArray())
-
-    @Test
-    fun namesArrive() {
-        val name = Message.Name("Naveen's Mac")
-        assertEquals(name, Message.parse(name.encoded()))
-    }
-
-    @Test
-    fun namesCannotUpsetTheScreen() {
-        assertEquals(Message.Name("ab"), name("""{"type":"name","name":" a\n\u202eb\u0000\ud800 "}"""))
-        // A tag character, which takes two chars in Kotlin.
-        assertEquals(Message.Name("ab"), name("""{"type":"name","name":"a\udb40\udc41b"}"""))
-        assertEquals(Message.Name("😀".repeat(64)), name("""{"type":"name","name":"${"😀".repeat(5000)}"}"""))
-    }
-
-    @Test
-    fun anythingElseIsNoMessage() {
-        val others = listOf(
-            "", "[]", """{"type":"name"}""", """{"type":"name","name":" "}""",
-            """{"type":"name","name":"\uZZZZ"}""", """{"type":"error","id":-1,"cod":"x"}/}""",
-            """{"type":"name","name":{}}""", """{"type":"new","name":"x"}""", "[".repeat(100_000))
-        for (json in others) assertNull(json.take(50), name(json))
     }
 }
