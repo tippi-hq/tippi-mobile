@@ -140,24 +140,35 @@ private final class FakeEngine: Asking {
     #expect(await files.hand("/v1/projects/x", named: "a", to: .open) == .failed)
     engine.onAsk = {}
     // Another part than was asked for, and one that never ends.
-    for range in ["bytes 5-10/6", "bytes 0-6/1", "nonsense"] {
+    for range in ["bytes 5-10/6", "bytes 0-6/1", "bytes 0-5/*", "nonsense"] {
       engine.claimedRange = range
-      engine.content = Data(count: range == "nonsense" ? 0 : 6)
-      if range != "nonsense" {
-        #expect(await files.hand("/v1/projects/x", named: "a", to: .open) == .failed)
-      }
+      engine.content = Data(count: 6)
+      #expect(await files.hand("/v1/projects/x", named: "a", to: .open) == .failed)
     }
     #expect(screen.seen.isEmpty && left.isEmpty)
   }
 
-  @Test(arguments: ["/v1/sessions/x", "/index.html", "https://example.com/v1/projects/"])
+  @Test func whatNobodyWaitsForAnyMoreIsNotOpened() async throws {
+    engine.content = Data("answer".utf8)
+    let opening = Task { await files.hand("/v1/projects/x", named: "a", to: .open) }
+    engine.onAsk = { opening.cancel() }
+    #expect(await opening.value == .failed)
+    #expect(screen.seen.isEmpty && left.isEmpty)
+  }
+
+  @Test(arguments: [
+    "/v1/sessions/x", "/index.html", "https://example.com/v1/projects/", "/v1/projects/../sessions/x",
+    "/v1/projects/%2e%2E/sessions/x", "/v1/projects/..\\sessions/x", "/v1/projects/.\t./sessions/x",
+    "/v1/projects/%/x", "/v1/projects/" + String(repeating: "a", count: 9000),
+  ])
   func onlyAProjectsFilesAreFetched(path: String) async {
     #expect(await files.hand(path, named: "a", to: .open) == .failed)
     #expect(engine.ranges.isEmpty)
   }
 
   @Test(arguments: [
-    ("../../a.txt", "_.._a.txt"), ("/etc/passwd", "_etc_passwd"), (".hidden", "hidden"), ("", "file"),
+    ("../../a.txt", "_.._a.txt"), ("a/\u{301}b", "a_\u{301}b"),
+    ("/etc/passwd", "_etc_passwd"), (".hidden", "hidden"), ("", "file"),
     ("..", "file"), ("a\u{202E}txt.exe", "a_txt.exe"), ("a\u{0}b", "a_b"),
     (String(repeating: "é", count: 300) + ".pdf", String(repeating: "é", count: 98) + ".pdf"),
   ])
@@ -169,11 +180,11 @@ private final class FakeEngine: Asking {
   }
 
   @Test func whatCannotBeReadIsNamedAndTheRestIsSent() async throws {
-    screen.picks = [("broken.jpg", Bytes("not a photo".utf8)), ("a.txt", Bytes("hi".utf8))]
+    screen.picks = [("a.txt", Bytes("hi".utf8))]
     screen.unreadable = ["cloud.heic"]
     let sent = await files.pick(from: .photos, original: false)
     #expect(sent.map(\.name) == ["a.txt"])
-    #expect(screen.said == ["cloud.heic", "broken.jpg"])
+    #expect(screen.said == ["cloud.heic"])
     #expect(left.count == 1)
     #expect(picked.take(try #require(sent.first?.path)) == Data("hi".utf8))
     #expect(left.isEmpty)

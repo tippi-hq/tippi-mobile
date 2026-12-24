@@ -14,6 +14,8 @@ enum PageMessage: Equatable {
   case pick(id: String, from: Source, original: Bool)
   /// Asks for what other apps have shared.
   case shared(id: String)
+  /// These shares are in a chat, or the user doesn't want them.
+  case taken(shares: [String])
   /// Opens or saves a file of the machine's.
   case file(id: String, AboutFile, path: String, name: String)
 
@@ -41,11 +43,12 @@ enum PageMessage: Equatable {
     var from: Source?
     var original: Bool?
     var name: String?
+    var shares: [String]?
   }
 
   private static let methods: Set = ["GET", "POST", "PUT", "PATCH", "DELETE"]
   private static let headers: Set = ["content-type", "range"]
-  private static let longestPath = 8192
+  static let longestPath = 8192
   private static let largestContent = 1024 * 1024
 
   init?(_ text: String) {
@@ -63,6 +66,9 @@ enum PageMessage: Equatable {
     case "shared":
       guard let id = message.id else { return nil }
       self = .shared(id: id)
+    case "taken":
+      guard let shares = message.shares else { return nil }
+      self = .taken(shares: shares)
     case "file":
       guard let id = message.id, let ask = message.ask.flatMap(AboutFile.init), let path = message.path,
         let name = message.name
@@ -140,6 +146,9 @@ struct PickedAnswer: Encodable {
 struct SharedAnswer: Encodable {
   let type = "shared"
   let id: String
+  let shares: [String]
+  /// Something is still being made smaller.
+  let waiting: Bool
   let files: [PhoneFile]
   let text: String
 }

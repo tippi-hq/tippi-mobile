@@ -21,8 +21,12 @@ extension Asking {
     repeat {
       let range = "bytes=\(written)-\(written + piece - 1)"
       let answer = try await patiently(Request(path: path, headers: ["range": range]), machine, pause)
+      try Task.checkCancellation()
       // Nil from an engine that sent all of it at once.
-      let part = answer.headers["content-range"].flatMap(ContentRange.init)
+      let part = try answer.headers["content-range"].map { header in
+        guard let range = ContentRange(header) else { throw LinkError.refused }
+        return range
+      }
       let whole = part?.size ?? answer.content.count
       guard whole <= largest else { throw DownloadError.tooLarge }
       // Otherwise the file has changed, or this is not what was asked for.

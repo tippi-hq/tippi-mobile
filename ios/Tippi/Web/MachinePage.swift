@@ -35,6 +35,8 @@ final class MachinePage: NSObject {
   @ObservationIgnored private var addressWatch: NSKeyValueObservation?
   /// The page's own requests over the bridge: its IDs, and those on the link.
   @ObservationIgnored private var requests: [String: String] = [:]
+  /// The files on their way to the phone's own apps.
+  @ObservationIgnored private var errands: [UUID: Task<Void, Never>] = [:]
 
   init(
     _ machine: DeviceID, on phone: Phone, storage: WebStorage, notices: Notices = .shared,
@@ -69,7 +71,7 @@ final class MachinePage: NSObject {
     handler.page = self
     // Nothing in the app leads away from a page that is empty, or that lacks a part.
     loads.onMissingPart = { [weak self] in if let self, view.isLoading { state = .unreachable } }
-    inbox.onArrival = { [weak self] in self?.tell(SharedNews()) }
+    inbox.onChange = { [weak self] in self?.tell(SharedNews()) }
     view.navigationDelegate = self
     view.uiDelegate = self
     view.scrollView.contentInsetAdjustmentBehavior = .never
@@ -133,6 +135,8 @@ final class MachinePage: NSObject {
   func forgetRequests() {
     for id in requests.values { phone.cancel(id) }
     requests = [:]
+    for errand in errands.values { errand.cancel() }
+    errands = [:]
   }
 
   // MARK: The bridge
@@ -164,9 +168,17 @@ final class MachinePage: NSObject {
       Task { tell(PickedAnswer(id: id, files: await files.pick(from: source, original: original))) }
     case .shared(let id):
       let shared = files.shared()
-      tell(SharedAnswer(id: id, files: shared.files, text: shared.text))
+      tell(
+        SharedAnswer(
+          id: id, shares: shared.shares, waiting: shared.isWaiting, files: shared.files, text: shared.text))
+    case .taken(let shares): files.drop(shares)
     case .file(let id, let ask, let path, let name):
-      Task { tell(FileAnswer(id: id, status: await files.hand(path, named: name, to: ask))) }
+      let errand = UUID()
+      errands[errand] = Task {
+        let status = await files.hand(path, named: name, to: ask)
+        errands[errand] = nil
+        if !Task.isCancelled { tell(FileAnswer(id: id, status: status)) }
+      }
     case nil: break
     }
   }

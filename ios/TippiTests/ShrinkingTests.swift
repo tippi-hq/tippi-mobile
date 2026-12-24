@@ -79,6 +79,19 @@ import UniformTypeIdentifiers
     #expect(try !saysWhere(small))
   }
 
+  /// iOS stops the work when the app leaves the screen, and the video would otherwise be lost.
+  @Test func whatWasInterruptedStartsAgain() async throws {
+    var tries = 0
+    try await LocalFile.againWhenInterrupted {
+      tries += 1
+      if tries == 1 { throw AVError(.operationInterrupted) }
+    }
+    #expect(tries == 2)
+    await #expect(throws: AVError.self) {
+      try await LocalFile.againWhenInterrupted { throw AVError(.decodeFailed) }
+    }
+  }
+
   @Test func aSmallVideoIsNotMadeLarger() async throws {
     let small = try await video(width: 640, height: 360).shrunk(in: folder)
     let track = try #require(try await AVURLAsset(url: small.url).loadTracks(withMediaType: .video).first)

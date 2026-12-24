@@ -70,4 +70,17 @@ import UIKit
     #expect(await second.value)
     await close()
   }
+
+  @Test func whatSomethingElseClosedIsOverByItself() async throws {
+    let opening = Task { await screen.open(file) }
+    _ = try await shown(QLPreviewController.self)
+    await close()
+    #expect(await opening.value)
+  }
+
+  @Test func aPhotoIsNamedAfterWhenItWasTaken() throws {
+    let zone = try #require(TimeZone(identifier: "Europe/Amsterdam"))
+    let date = Date(timeIntervalSince1970: 1_798_120_249)
+    #expect(SystemFileScreen.photoName(at: date, in: zone) == "Photo 2026-12-24 145049.jpg")
+  }
 }
