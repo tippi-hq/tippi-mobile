@@ -36,7 +36,7 @@ Run these from the top of the repo. CI runs the same ones.
 | App | Needs | Command |
 | --- | --- | --- |
 | iPhone | Xcode 27 | `xcodebuild test -project ios/Tippi.xcodeproj -scheme Tippi -destination 'platform=iOS Simulator,name=iPhone 17'` |
-| Android | JDK 21 or newer, the Android SDK, and an emulator or phone | `cd android && ./gradlew build connectedDebugAndroidTest` |
+| Android | JDK 21 or newer, the Android SDK with NDK 30.0.16248370 and CMake 3.31.5, and an emulator or phone | `cd android && ./gradlew build connectedDebugAndroidTest` |
 
 After changing an Android dependency, run `./gradlew :app:dependencies --write-locks` in `android/`, and
 commit the lockfile.

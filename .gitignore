@@ -20,6 +20,7 @@ xcuserdata/
 *.xcarchive
 
 # Android
+.cxx/
 .gradle/
 .idea/
 build/
