@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.Tippi" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/panel</item>
+    </style>
+</resources>

@@ -1,6 +1,7 @@
 # Roadmap
 
-Each step works on iPhone and Android, and is tested on real phones, before the next one starts.
+Each step works on iPhone and Android before the next one starts. It is tested on a real iPhone, and on
+an Android emulator. Before step 8, everything is tested on real Android phones too.
 
 | Step | What | Needs first |
 | --- | --- | --- |
@@ -11,7 +12,7 @@ Each step works on iPhone and Android, and is tested on real phones, before the 
 | 5 | Push notifications, and proving the app is ours | Push in the relay |
 | 6 | Photos, camera, files, sharing into tippi | File transfer in the relay |
 | 7 | Take over an agent's browser from the phone | |
-| 8 | App Store and Google Play | An outside security review of the protocol and both apps |
+| 8 | App Store and Google Play | An outside security review of the protocol and both apps. A full test on real Android phones |
 
 ## What the first release does
 
