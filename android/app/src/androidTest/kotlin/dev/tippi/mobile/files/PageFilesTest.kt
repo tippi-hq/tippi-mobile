@@ -6,12 +6,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.tippi.mobile.link.FakeMachine
 import dev.tippi.mobile.link.LinkError
 import dev.tippi.mobile.link.LinkException
+import dev.tippi.mobile.link.until
 import dev.tippi.mobile.machines.Message
 import dev.tippi.mobile.machines.PhoneBench
 import dev.tippi.mobile.web.PageMessage.AboutFile
 import dev.tippi.mobile.web.PageMessage.Source
 import java.io.ByteArrayOutputStream
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -31,6 +37,7 @@ class PageFilesTest {
     /** What the machine has, and how it answers. */
     private var content = ByteArray(0)
     private var losses = 0
+    private var isSilent = false
     private var knowsRanges = true
     private var claimedRange: String? = null
     private var onAsk = {}
@@ -53,6 +60,7 @@ class PageFilesTest {
 
     private fun answer(request: Message.Request): List<Message> {
         onAsk()
+        if (isSilent) return emptyList()
         if (losses > 0) {
             losses -= 1
             return listOf(Message.Cancel(request.id))
@@ -144,6 +152,36 @@ class PageFilesTest {
         assertEquals(PageFiles.Status.Failed, files.hand(PATH, "a", AboutFile.Open))
         assertTrue(screen.seen.isEmpty())
         assertEquals(0, left)
+    }
+
+    @Test
+    fun aFileThatNobodyWantsAnyMoreIsDeletedButASavedOneIsFinished() = test {
+        isSilent = true
+        val fetching = bench.scope.launch { files.hand(PATH, "a", AboutFile.Open) }
+        until { left == 1 && asked == 1 }
+        fetching.cancelAndJoin()
+        assertEquals(0, left)
+        isSilent = false
+        content = "answer".encodeToByteArray()
+        screen.chooses = CompletableDeferred()
+        val saving = bench.scope.launch { files.hand(PATH, "b", AboutFile.Save) }
+        until { screen.seen.isNotEmpty() }
+        saving.cancel()
+        delay(50.milliseconds)
+        assertEquals(1, left)
+        screen.chooses.complete(Unit)
+        until { left == 0 }
+        assertTrue(screen.seen.keys == setOf("b"))
+    }
+
+    @Test
+    fun onlyOneFileIsOnItsWayAtATime() = test {
+        isSilent = true
+        val all = List(5) { bench.scope.launch { files.hand(PATH, "a", AboutFile.Open) } }
+        until { asked == 1 }
+        delay(50.milliseconds)
+        assertEquals(1 to 1, asked to left)
+        for (each in all) each.cancelAndJoin()
     }
 
     @Test

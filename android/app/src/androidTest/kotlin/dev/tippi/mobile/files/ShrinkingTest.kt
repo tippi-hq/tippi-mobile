@@ -12,6 +12,7 @@ import android.media.MediaMuxer
 import android.os.Build
 import androidx.core.graphics.createBitmap
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.tippi.mobile.machines.fromBase64
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -72,13 +73,26 @@ class ShrinkingTest {
 
     @Test
     fun whatIsNoPhotoStaysAsItIs() {
-        // Android could read all of these as a picture.
-        val picture = LocalFile.place("a", folder)
-        picture.outputStream().use { createBitmap(20, 20).compress(Bitmap.CompressFormat.PNG, 100, it) }
-        for (type in listOf("image/gif", "image/svg+xml", "image/vnd.adobe.photoshop", "application/pdf")) {
-            val file = LocalFile(picture, "a", type)
-            assertSame(file, shrink(file))
+        // One pixel, which Android can read, and a photo of it wouldn't move.
+        val gif = "R0lGODlhAQABAAAAACw=".fromBase64() ?: ByteArray(0)
+        for (content in listOf(gif, "<svg xmlns='http://www.w3.org/2000/svg'/>".encodeToByteArray(), ByteArray(0))) {
+            val place = LocalFile.place("a", folder).apply { writeBytes(content) }
+            for (type in listOf("image/gif", "image/jpeg", "video/mp4", "application/pdf")) {
+                val file = LocalFile(place, "a", type)
+                assertSame(file, shrink(file))
+            }
         }
+    }
+
+    @Test
+    fun aPhotoOrVideoByAnotherNameSaysNothingOfThePlaceEither() {
+        for (type in listOf("image/jpg", "IMAGE/JPEG", "application/octet-stream", "video/mp4")) {
+            val small = shrink(LocalFile(photo(300, 200).file, "a", type))
+            assertEquals("a.jpg" to "image/jpeg", small.name to small.type)
+            assertNull(ExifInterface(small.file).getAttribute(ExifInterface.TAG_GPS_LATITUDE))
+        }
+        val video = shrink(LocalFile(video(640, 352).file, "a", "application/octet-stream"))
+        assertNull(about(video.file, MediaMetadataRetriever.METADATA_KEY_LOCATION))
     }
 
     @Test

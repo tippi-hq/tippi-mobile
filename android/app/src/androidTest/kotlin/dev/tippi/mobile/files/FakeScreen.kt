@@ -2,6 +2,7 @@ package dev.tippi.mobile.files
 
 import dev.tippi.mobile.web.PageMessage
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 
 /** A user who picks these, and looks at what is opened. */
 class FakeScreen : FileScreen {
@@ -9,6 +10,9 @@ class FakeScreen : FileScreen {
     var unreadable = listOf<String>()
     var saves = true
     var hasApp = true
+
+    /** Until then the user is still choosing a place. */
+    var chooses = CompletableDeferred(Unit)
 
     /** What was opened or saved, and its content by name. */
     val seen = mutableMapOf<String, ByteArray>()
@@ -29,6 +33,7 @@ class FakeScreen : FileScreen {
 
     override suspend fun save(file: LocalFile): Boolean {
         see(file)
+        chooses.await()
         return saves
     }
 
