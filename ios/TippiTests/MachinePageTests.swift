@@ -228,6 +228,25 @@ import WebKit
     #expect(paths.count { $0 == SavedUI.listPath } == asked + 1)
   }
 
+  /// An old tippi can pair, but ignores what the app asks for, doesn't have it, or answers something else.
+  @Test(arguments: [nil, 404, 200]) func aMachineThatIsTooOldIsToldApartFromOneThatIsGone(status: Int?) async throws {
+    let usual = mac.reply
+    mac.reply = {
+      guard case .request(let id, _, _, _, _) = $0, let status else { return [] }
+      return [.response(id: id, status: status, headers: [:], .init())]
+    }
+    let new = MachinePage(
+      mac.id, on: bench.phone,
+      storage: WebStorage(in: URL.temporaryDirectory.appending(path: UUID().uuidString)),
+      patience: .seconds(2))
+    await new.open()
+    #expect(new.state == .unanswered)
+    // Updated in the meantime.
+    mac.reply = usual
+    await new.refresh()
+    #expect(new.state == .open)
+  }
+
   @Test func aPageThatCannotBeReadIsNotLeftEmpty() async throws {
     let files = WebStorage(in: folder).folder(for: mac.id).appending(path: "files")
     try FileManager.default.removeItem(at: files)
