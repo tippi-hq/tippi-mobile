@@ -189,9 +189,12 @@ class RootViewTest {
         pair()
         seePage()
         // Chromium skips screens that the user did nothing to get to.
-        js("onclick = () => history.pushState(0, '', '/chat/1')")
-        tapThePage()
-        waitUntil("the way back") { mayGoBack() }
+        js("onclick = () => location.pathname == '/' && history.pushState(0, '', '/chat/1')")
+        waitUntil("the way back") {
+            // One that comes before the page is painted is ignored.
+            tapThePage()
+            mayGoBack()
+        }
         back()
         waitUntil("the first screen") { js("location.pathname") == "\"/\"" }
         // There is nothing left to go back to, so the next one leaves the app.

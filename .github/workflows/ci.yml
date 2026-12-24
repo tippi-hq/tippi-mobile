@@ -51,4 +51,4 @@ jobs:
           target: google_apis
           working-directory: android
           # Gradle doesn't say which tests failed.
-          script: ./gradlew connectedDebugAndroidTest || { grep -rh -A3 '<failure' app/build/outputs/androidTest-results; exit 1; }
+          script: ./gradlew connectedDebugAndroidTest || { grep -rh -B1 -A3 '<failure' app/build/outputs/androidTest-results; exit 1; }
