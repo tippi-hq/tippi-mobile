@@ -46,12 +46,11 @@ struct ScannedCode: Equatable, Sendable {
   }
 }
 
-/// A code short enough to type, such as K7QM4X-10TP.
+/// A code short enough to type, such as KQOMX-WITPB.
 struct TypedCode: Equatable, Sendable {
-  /// Digits and capital letters, without the ones that look like others: I, L, O and U.
-  static let characters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+  private static let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
   private static let nameLength = 6
-  private static let secretLength = 4
+  private static let length = 10
 
   /// How the relay finds the device showing the code.
   let name: String
@@ -60,17 +59,32 @@ struct TypedCode: Equatable, Sendable {
 
   init?(_ text: String) {
     let typed = Self.clean(text)
-    // Swift counts some other characters as equal to ours, such as the sign for kelvin and K.
-    guard typed.count == Self.nameLength + Self.secretLength,
-      typed.allSatisfy({ $0.isASCII && Self.characters.contains($0) })
-    else { return nil }
+    guard typed.count == Self.length, Self.isLetters(typed) else { return nil }
     name = String(typed.prefix(Self.nameLength))
-    secret = String(typed.suffix(Self.secretLength))
+    secret = String(typed.dropFirst(Self.nameLength))
   }
 
-  /// Takes out what doesn't matter and settles which character was meant.
-  static func clean(_ text: String) -> String {
-    let meant: [Character: Character] = ["O": "0", "I": "1", "L": "1"]
+  /// What the field shows after a change: capital letters, and the dash once the first half is in.
+  static func whileTyping(_ text: String, after before: String) -> String {
+    // The letter goes with the dash, or the dash would come straight back.
+    if text + "-" == before { return String(text.dropLast()) }
+    let typed = clean(text)
+    // A pasted link is left alone.
+    guard typed.count <= length, isLetters(typed) else { return text }
+    // The dash only moves for letters added at the end, because the cursor moves there.
+    guard text.hasPrefix(before) else { return text.uppercased() }
+    guard typed.count >= length / 2 else { return typed }
+    return "\(typed.prefix(length / 2))-\(typed.dropFirst(length / 2))"
+  }
+
+  /// Swift counts some other characters as equal to ours, such as the sign for kelvin and K.
+  private static func isLetters(_ text: String) -> Bool {
+    text.allSatisfy { $0.isASCII && letters.contains($0) }
+  }
+
+  /// Takes out what doesn't matter and settles which letter was meant.
+  private static func clean(_ text: String) -> String {
+    let meant: [Character: Character] = ["0": "O", "1": "I"]
     let typed = text.filter { character in
       !character.isWhitespace
         && character.unicodeScalars.first?.properties.generalCategory != .dashPunctuation

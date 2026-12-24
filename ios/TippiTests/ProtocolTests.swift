@@ -157,7 +157,22 @@ import Testing
     }
     for text in vectors.notCodes { #expect(PairingCode(text) == nil, "\(text)") }
     // Swift takes the sign for kelvin to be equal to K.
-    #expect(TypedCode("\u{212A}" + "7QM4X-10TP") == nil)
+    #expect(TypedCode("\u{212A}" + "QOMX-WITPB") == nil)
+  }
+
+  @Test(arguments: [
+    ("KQOm", "KQO", "KQOM"), ("KQOMx", "KQOM", "KQOMX-"), ("KQOMX--", "KQOMX-", "KQOMX-"),
+    ("KQOMX-w", "KQOMX-", "KQOMX-W"), ("0", "", "O"), ("kqomx witpb", "", "KQOMX-WITPB"),
+    // Deleting, with the dash and the letter before it going together.
+    ("KQOMX-", "KQOMX-W", "KQOMX-"), ("KQOMX", "KQOMX-", "KQOM"), ("KQO", "KQOM", "KQO"),
+    // The dash stays where it is after a change in the middle.
+    ("KQMX-WI", "KQOMX-WI", "KQMX-WI"), ("KQoMX-WI", "KQMX-WI", "KQOMX-WI"),
+    // What can't become a code is left alone.
+    ("tippi://pair?v=1", "", "tippi://pair?v=1"),
+    ("KQOMX-WITPBC", "KQOMX-WITPB", "KQOMX-WITPBC"), ("KQOM8", "KQOM", "KQOM8"),
+  ])
+  func theDashIsAddedWhileTyping(text: String, before: String, shown: String) {
+    #expect(TypedCode.whileTyping(text, after: before) == shown)
   }
 
   @Test func exchangeMatches() throws {
