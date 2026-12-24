@@ -34,9 +34,9 @@ class PushService : FirebaseMessagingService() {
         }
     }
 
-    companion object {
+    private companion object {
         /** Android allows 20. */
-        private val PATIENCE = 19.seconds
+        val PATIENCE = 19.seconds
 
         /** Google would show a push with text by itself, whatever it says. Ours say nothing. */
         fun withoutText(push: Intent): Intent = push.apply {

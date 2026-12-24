@@ -17,6 +17,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Notifications, as far as the app itself is concerned: whether they are allowed, what a push leads to, and
@@ -96,23 +98,31 @@ class Notices(
         clearUnpaired()
         val permission = permission
         if (permission == Permission.Undetermined) return
+        // Allowed in the phone's settings instead: turning it off there is then a no as well.
+        if (permission == Permission.Granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setAnswered()
         wakeKeys.isAllowed = permission == Permission.Granted
         // The token is a new one now and then. Until something is paired, Google needn't know of this phone.
         if (wakeKeys.isAllowed && phone.machines.all.isNotEmpty()) register()
-        wakeKeys.settle()
+        settle()
     }
 
     suspend fun use(token: String) {
         wakeKeys.token = token
         // This may be the first thing the app hears after it was started for it.
         wakeKeys.isAllowed = permission == Permission.Granted
-        wakeKeys.settle()
+        settle()
     }
+
+    /** Whoever waits for this may have to stop waiting, but it goes on. */
+    private suspend fun settle() = scope.launch { wakeKeys.settle() }.join()
 
     // What is shown
 
+    /** One at a time, or a slow machine's old news could bring back what has been taken away since. */
+    private val turn = Mutex()
+
     /** The user is here now: takes back what is over, and what only said that there is news. */
-    suspend fun tidyUp() {
+    suspend fun tidyUp() = turn.withLock {
         removeUnnamed()
         clearVisible()
         val all = phone.news(phone.machines.all)
@@ -121,7 +131,9 @@ class Notices(
     }
 
     /** A push came. It says nothing itself, so this asks the machines what there is to tell. */
-    suspend fun showNews() = phone.visit {
+    suspend fun showNews() = turn.withLock { phone.visit { showWhatIsNew() } }
+
+    private suspend fun showWhatIsNew() {
         val paired = phone.machines.all
         val all = phone.news(paired)
         val new = board.update(all, paired.size == 1)

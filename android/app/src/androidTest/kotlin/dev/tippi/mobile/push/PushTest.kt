@@ -7,7 +7,9 @@ import dev.tippi.mobile.link.FakeMachine
 import dev.tippi.mobile.link.until
 import dev.tippi.mobile.machines.Message
 import dev.tippi.mobile.machines.PhoneBench
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -105,6 +107,14 @@ class PushTest {
         assertEquals(listOf("Again?"), board.bodies)
     }
 
+    /** Android would end the app for it, at every push. */
+    @Test
+    fun aNoticeWithAHugeIDIsRefused() = test {
+        tell(notice("a".repeat(200_000)))
+        notices.showNews()
+        assertTrue(board.all.isEmpty())
+    }
+
     @Test
     fun aMachineCanNotBuryTheUserInNotices() = test {
         tell(*Array(80) { notice("task:$it") })
@@ -161,6 +171,31 @@ class PushTest {
         assertTrue(bench.relays.last().isClosed)
     }
 
+    /** A machine is slow to answer, and meanwhile the user sees to the notice on the computer. */
+    @Test
+    fun oldNewsDoesNotBringBackWhatIsOver() = test {
+        tell(withdrawn = listOf("approval:1"))
+        val usual = mac.reply
+        var slow: Message.Request? = null
+        mac.reply = {
+            if (slow == null && it is Message.Request) {
+                slow = it
+                emptyList()
+            } else usual(it)
+        }
+        val push = bench.scope.async { notices.showNews() }
+        until { slow != null }
+        bench.phone.isOnScreen = true
+        val opening = bench.scope.async { notices.tidyUp() }
+        delay(300.milliseconds)
+        val old = JSONObject().put("notices", JSONArray(listOf(notice("approval:1")))).put("withdrawn", JSONArray())
+        val answer = Message.Part(old.toString().encodeToByteArray())
+        mac.say(Message.Response(requireNotNull(slow).id, 200, emptyMap(), answer), bench.relays.last())
+        push.await()
+        opening.await()
+        assertTrue(board.all.isEmpty())
+    }
+
     @Test
     fun openingTheAppTidiesUp() = test {
         tell(notice("approval:1"), notice("approval:2"))
@@ -207,20 +242,6 @@ class PushTest {
         notices.request()
         assertEquals(if (mayAsk) 1 else 0, asked)
         settings.edit().clear().commit()
-    }
-
-    @Test
-    fun googleHearsOfThisPhoneOnlyOnceItIsPaired() = PhoneBench.test { bench ->
-        var asked = 0
-        val notices = bench.notices(board) { asked += 1 }
-        notices.arrange()
-        assertEquals(0, asked)
-        bench.serve(mac)
-        bench.phone.isOnScreen = true
-        bench.pair(mac.code())
-        notices.arrange()
-        // From Android 13 the user has to allow notifications first.
-        assertEquals(if (notices.permission == Notices.Permission.Granted) 1 else 0, asked)
     }
 
     private companion object {

@@ -111,7 +111,13 @@ fun RootView(
         openWanted()
         new.open()
     }
-    DisposableEffect(Unit) { onDispose { page?.close() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            page?.close()
+            // `Notices` outlives this screen.
+            notices.visible = null
+        }
+    }
 
     LaunchedEffect(wantsMachines) {
         if (wantsMachines && machines.isNotEmpty() && sheet == null) sheet = Sheet.Machines
@@ -123,10 +129,9 @@ fun RootView(
     LaunchedEffect(ids) {
         // The pairing screen is then the only one, and nothing is on top of it.
         if (ids.isEmpty()) sheet = null
-        ids.find { it !in known }?.let {
-            choose(it.text)
-            launch { notices.arrange() }
-        }
+        ids.find { it !in known }?.let { choose(it.text) }
+        // Not as part of this effect, which the next change ends.
+        if (ids != known) scope.launch { notices.arrange() }
         known = ids
         // At the start too, for what couldn't be deleted before.
         storage.deleteAll(besides = ids)

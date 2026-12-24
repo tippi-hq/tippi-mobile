@@ -1,6 +1,5 @@
 package dev.tippi.mobile.push
 
-import android.os.BadParcelableException
 import android.os.Bundle
 import dev.tippi.mobile.link.DeviceID
 import dev.tippi.mobile.machines.Machine
@@ -39,7 +38,8 @@ class NoticeOrigin(val machine: DeviceID, val notice: String, val chat: ChatPlac
             val notice = bundle?.getString(NOTICE)
             val chat = bundle?.getString(SESSION)?.let { ChatPlace.of(it, bundle.getString(FOCUS)) }
             if (machine == null || notice == null || chat == null) null else NoticeOrigin(machine, notice, chat)
-        } catch (_: BadParcelableException) {
+        } catch (_: RuntimeException) {
+            // Which one it is for contents that can't be read depends on the version of Android.
             null
         }
     }
