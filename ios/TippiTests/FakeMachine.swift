@@ -12,7 +12,7 @@ final class FakeMachine {
   /// The secret for connecting again, once paired.
   private(set) var pairSecret: Bytes?
   /// Never the same one twice, because the app remembers the codes it has tried.
-  let typedCode = String((0..<8).map { _ in "0123456789ABCDEFGHJKMNPQRSTVWXYZ".randomElement()! })
+  let typedCode = String((0..<10).map { _ in "0123456789ABCDEFGHJKMNPQRSTVWXYZ".randomElement()! })
   /// Shared through the code. A typed one takes an exchange first.
   private var codeSecret = Primitives.random(32)
   private var responder: Responder?
