@@ -56,6 +56,8 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.coroutines.android)
     implementation(libs.firebase.messaging)
+    implementation(libs.media3.effect)
+    implementation(libs.media3.transformer)
     implementation(libs.okhttp)
     implementation(libs.play.integrity)
     implementation(libs.webkit)

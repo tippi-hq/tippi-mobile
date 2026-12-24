@@ -1,0 +1,6 @@
+<!-- What other apps can be given: only files on their way through, each by its own address. -->
+<paths>
+    <cache-path
+        name="files"
+        path="files/" />
+</paths>

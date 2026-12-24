@@ -147,18 +147,28 @@ class Requests(
 
 private const val LARGEST_ANSWER = 10 * 1024 * 1024
 
+/** An answer that has come in full, and is a success. */
+class WholeAnswer(val headers: Map<String, String>, val content: ByteArray)
+
 suspend fun Phone.download(path: String, from: DeviceID, patience: Duration = 45.seconds): ByteArray =
     fetch(Request(path), from, patience)
+
+/** The content of an answer, as [answer] reads it. */
+suspend fun Phone.fetch(
+    request: Request, from: DeviceID, patience: Duration = 45.seconds, limit: Duration? = null,
+    largest: Int = LARGEST_ANSWER,
+): ByteArray = answer(request, from, patience, limit, largest).content
 
 /**
  * Reads one whole answer. Gives up when nothing of it comes for a while, or if it isn't a success. With a
  * [limit], all of it has to be there by then.
  */
-suspend fun Phone.fetch(
+suspend fun Phone.answer(
     request: Request, from: DeviceID, patience: Duration = 45.seconds, limit: Duration? = null,
     largest: Int = LARGEST_ANSWER,
-): ByteArray = coroutineScope {
+): WholeAnswer = coroutineScope {
     val content = ByteArrayOutputStream()
+    var headers = emptyMap<String, String>()
     var id: String? = null
     try {
         finished { completion ->
@@ -170,8 +180,10 @@ suspend fun Phone.fetch(
             id = ask(request, from) { answer ->
                 when (answer) {
                     is Answer.Started ->
-                        if (answer.status in 200..299) renew()
-                        else download.end(LinkError.Refused)
+                        if (answer.status in 200..299) {
+                            headers = answer.headers
+                            renew()
+                        } else download.end(LinkError.Refused)
                     is Answer.Content -> {
                         content.write(answer.content)
                         if (content.size() > largest) download.end(LinkError.Refused) else renew()
@@ -187,5 +199,5 @@ suspend fun Phone.fetch(
         // Something that came after the end may have started the clock again.
         coroutineContext.cancelChildren()
     }
-    content.toByteArray()
+    WholeAnswer(headers, content.toByteArray())
 }

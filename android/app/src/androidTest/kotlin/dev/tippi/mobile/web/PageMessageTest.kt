@@ -40,6 +40,21 @@ class PageMessageTest {
     }
 
     @Test
+    fun whatIsAboutFilesIsRead() {
+        assertEquals(
+            PageMessage.Pick("a", PageMessage.Source.Camera, original = true),
+            PageMessage.parse("""{"type":"pick","id":"a","from":"camera","original":true}"""))
+        assertEquals(
+            PageMessage.Pick("a", PageMessage.Source.Files, original = false),
+            PageMessage.parse("""{"type":"pick","id":"a","from":"files"}"""))
+        assertEquals(PageMessage.Shared("a"), PageMessage.parse("""{"type":"shared","id":"a"}"""))
+        assertEquals(PageMessage.Taken(listOf("a")), PageMessage.parse("""{"type":"taken","shares":["a"]}"""))
+        assertEquals(
+            PageMessage.File("a", PageMessage.AboutFile.Save, "/v1/projects/x", "b"),
+            PageMessage.parse("""{"type":"file","id":"a","ask":"save","path":"/v1/projects/x","name":"b"}"""))
+    }
+
+    @Test
     fun aRequestTheAppWillNotCarryIsRefused() {
         val wrong = listOf(
             "path" to "/", "path" to "/index.html", "path" to "https://example.com/v1/x", "path" to "/v1",
@@ -68,7 +83,10 @@ class PageMessageTest {
     @Test
     fun whatIsNoMessageIsIgnored() {
         val others = listOf(
-            "", "null", "[]", """{"type":"cancel"}""", """{"type":"request"}""", "{\"a\":".repeat(100_000))
+            "", "null", "[]", """{"type":"cancel"}""", """{"type":"request"}""", "{\"a\":".repeat(100_000),
+            """{"type":"shared"}""", """{"type":"taken"}""", """{"type":"taken","shares":[1]}""", """{"type":"pick","from":"files"}""",
+            """{"type":"pick","id":"a","from":"keystore"}""", """{"type":"file","id":"a","ask":"open","name":"b"}""",
+            """{"type":"file","id":"a","ask":"delete","path":"/v1/projects/x","name":"b"}""")
         for (text in others) assertNull(text.take(50), PageMessage.parse(text))
     }
 }

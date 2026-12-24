@@ -12,6 +12,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.WebViewFeature
+import dev.tippi.mobile.files.FakeScreen
+import dev.tippi.mobile.files.PickedFiles
+import dev.tippi.mobile.files.SharedInbox
 import dev.tippi.mobile.link.FakeMachine
 import dev.tippi.mobile.link.FakeRelay
 import dev.tippi.mobile.link.base64URL
@@ -99,6 +102,18 @@ class MachinePageTest {
     fun checkTheWebView() =
         assumeTrue("The web view is too old", WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
 
+    private val screen = FakeScreen()
+    private val picked = PickedFiles(root.resolve("picked"))
+    private lateinit var inbox: SharedInbox
+
+    private fun newPage(
+        mac: FakeMachine, bench: PhoneBench, storage: WebStorage = this.storage, oldestWebView: Int = 0,
+    ): MachinePage {
+        inbox = SharedInbox(context, bench.scope, picked)
+        return MachinePage(
+            mac.id, bench.phone, bench.notices(), storage, context, screen, picked, inbox, oldestWebView)
+    }
+
     @After
     fun delete() {
         root.deleteRecursively()
@@ -111,7 +126,7 @@ class MachinePageTest {
         FakeWebUI(HTML, answers(storage.host(mac.id))).serve(mac)
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
+        val page = newPage(mac, bench)
         try {
             page.open()
             assertEquals(MachinePage.State.Open, page.state)
@@ -142,6 +157,55 @@ class MachinePageTest {
     }
 
     @Test
+    fun whatTheUserPicksCanBeReadOnce() = test {
+        val content = ByteArray(3_000_000) { 7 }
+        screen.picks = listOf("a.html" to content)
+        js("ask({ type: 'pick', id: 'a', from: 'files' })")
+        val answer = heard(1).getJSONObject(0)
+        assertEquals(listOf("picked", "a"), listOf("type", "id").map { answer[it] })
+        val file = answer.getJSONArray("files").getJSONObject(0)
+        assertEquals(listOf("a.html", "text/html", content.size), listOf("name", "type", "size").map { file[it] })
+        val path = file.getString("path")
+        assertEquals(content.size, js("(await (await fetch('$path')).blob()).size"))
+        assertEquals(404, js("(await fetch('$path')).status"))
+    }
+
+    @Test
+    fun whatIsPickedNeverRunsAsPartOfThePage() = test {
+        screen.picks = listOf("a.html" to "<script>parent.stolen = 1</script>".encodeToByteArray())
+        js("ask({ type: 'pick', id: 'a', from: 'files' })")
+        val path = heard(1).getJSONObject(0).getJSONArray("files").getJSONObject(0).getString("path")
+        js("document.body.append(Object.assign(document.createElement('iframe'), { src: '$path' }))")
+        delay(300.milliseconds)
+        assertEquals("safe", js("window.stolen ?? 'safe'"))
+    }
+
+    @Test
+    fun thePageHearsOfWhatIsSharedAndSaysWhenItIsInAChat() = test {
+        js("ask({ type: 'shared', id: 'a' })")
+        val nothing = heard(1).getJSONObject(0)
+        assertEquals(listOf("", 0, false), listOf(nothing["text"], nothing.getJSONArray("shares").length(), nothing["waiting"]))
+        inbox.receive(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, "https://example.com"))
+        // That it is on its way, and that it is there.
+        val news = heard(3).let { all -> List(2) { all.getJSONObject(it + 1) } }
+        for (one in news) assertEquals("shared" to false, one["type"] to one.has("id"))
+        js("ask({ type: 'shared', id: 'b' })")
+        val share = heard(4).getJSONObject(3).also { assertEquals("https://example.com", it["text"]) }
+            .getJSONArray("shares").getString(0)
+        js("ask({ type: 'taken', shares: ['$share'] })")
+        js("ask({ type: 'shared', id: 'c' })")
+        val last = heard(5).getJSONObject(4)
+        assertEquals(listOf("c", "", 0), listOf(last["id"], last["text"], last.getJSONArray("shares").length()))
+    }
+
+    @Test
+    fun thePageHearsWhatCameOfAFile() = test {
+        js("ask({ type: 'file', id: 'a', ask: 'save', path: '/v1/sessions/x', name: 'a.txt' })")
+        val answer = heard(1).getJSONObject(0)
+        assertEquals(listOf("file", "a", "failed"), listOf("type", "id", "status").map { answer[it] })
+    }
+
+    @Test
     fun aChatIsShownAndTheAppKnowsWhichOne() = test {
         val chats = mutableListOf<String?>()
         page.onChat = { chats += it }
@@ -155,7 +219,7 @@ class MachinePageTest {
 
     @Test
     fun aPageThatIsNotOpenYetOpensOnTheChat() = test {
-        val new = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
+        val new = newPage(mac, bench)
         val id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
         val chats = mutableListOf<String?>()
         new.onChat = { chats += it }
@@ -380,7 +444,7 @@ class MachinePageTest {
     fun backOnScreenItTriesAgainOrLooksForANewerVersion() = test {
         // Nothing saved, and the machine can't be asked.
         bench.phone.isOnScreen = false
-        val new = MachinePage(mac.id, bench.phone, bench.notices(), WebStorage(root.resolve("other"), context), context, oldestWebView = 0)
+        val new = newPage(mac, bench, WebStorage(root.resolve("other"), context))
         new.open()
         assertEquals(MachinePage.State.Unreachable, new.state)
         bench.phone.isOnScreen = true
@@ -400,7 +464,7 @@ class MachinePageTest {
         FakeWebUI("$HTML<img src='/v1/slow'>", emptyMap()).serve(mac)
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
+        val page = newPage(mac, bench)
         coroutineScope {
             val opening = launch { page.open() }
             fun asked(path: String) = mac.received.filterIsInstance<Message.Request>().filter { it.path == path }
@@ -434,7 +498,7 @@ class MachinePageTest {
         mac.reply = { if (it is Message.Request && it.path == "/app.js") emptyList() else usual(it) }
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
+        val page = newPage(mac, bench)
         val opening = MainScope().launch { page.open() }
         until { mac.received.any { it is Message.Request && it.path == "/app.js" } }
         bench.phone.isOnScreen = false
@@ -487,7 +551,7 @@ class MachinePageTest {
 
     @Test
     fun aWebViewThatIsTooOldIsNotUsed() = test {
-        val new = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 9999)
+        val new = newPage(mac, bench, oldestWebView = 9999)
         new.open()
         assertEquals(MachinePage.State.NeedsWebView, new.state)
         assertNull(new.view)
@@ -522,7 +586,7 @@ class MachinePageTest {
         storage.deleteAll(besides = emptyList())
         assertFalse(storage.folder(mac.id).exists())
         // A new page at the old address finds nothing there.
-        val new = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
+        val new = newPage(mac, bench)
         new.open()
         Opened(bench, mac, new).apply { untilShown() }.let { assertEquals("undefined", it.js(stores)) }
         new.close()

@@ -1,7 +1,11 @@
 package dev.tippi.mobile.web
 
+import dev.tippi.mobile.files.PageFiles
+import dev.tippi.mobile.files.PhoneFile
+import dev.tippi.mobile.files.SharedInbox
 import dev.tippi.mobile.link.fields
 import dev.tippi.mobile.link.fromBase64URL
+import dev.tippi.mobile.link.list
 import dev.tippi.mobile.link.readJson
 import dev.tippi.mobile.link.text
 import dev.tippi.mobile.link.texts
@@ -10,6 +14,7 @@ import dev.tippi.mobile.machines.Request as MachineRequest
 import dev.tippi.mobile.machines.base64
 import dev.tippi.mobile.machines.fromBase64
 import dev.tippi.mobile.push.Notices
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -32,10 +37,28 @@ sealed interface PageMessage {
         Permission("permission"), Request("request"), Settings("settings")
     }
 
+    /** Has the user pick files. [original] leaves photos and videos as they are. */
+    data class Pick(val id: String, val from: Source, val original: Boolean) : PageMessage
+    enum class Source(val text: String) {
+        Photos("photos"), Camera("camera"), Files("files")
+    }
+
+    /** Asks for what other apps have shared. */
+    data class Shared(val id: String) : PageMessage
+
+    /** These shares are in a chat, or the user doesn't want them. */
+    data class Taken(val shares: List<String>) : PageMessage
+
+    /** Opens or saves a file of the machine's. */
+    data class File(val id: String, val ask: AboutFile, val path: String, val name: String) : PageMessage
+    enum class AboutFile(val text: String) {
+        Open("open"), Save("save")
+    }
+
     companion object {
         private val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE")
         private val HEADERS = setOf("content-type", "range")
-        private const val LONGEST_PATH = 8192
+        const val LONGEST_PATH = 8192
         private const val LARGEST_CONTENT = 1024 * 1024
 
         private class Format {
@@ -46,6 +69,10 @@ sealed interface PageMessage {
             var headers = emptyMap<String, String>()
             var body = ""
             var ask: String? = null
+            var from: String? = null
+            var original = false
+            var name: String? = null
+            var shares: List<String>? = null
         }
 
         /** Returns null for anything the page may not ask for. */
@@ -59,6 +86,13 @@ sealed interface PageMessage {
                 }
                 "cancel" -> message.id?.let(::Cancel)
                 "request" -> request(message)
+                "pick" -> {
+                    val from = Source.entries.find { it.text == message.from } ?: return null
+                    message.id?.let { Pick(it, from, message.original) }
+                }
+                "shared" -> message.id?.let(::Shared)
+                "taken" -> message.shares?.let(::Taken)
+                "file" -> file(message)
                 else -> null
             }
         }
@@ -74,6 +108,11 @@ sealed interface PageMessage {
             return Request(id, MachineRequest(path, method, message.headers.filterKeys { it in HEADERS }, content))
         }
 
+        private fun file(message: Format): File? {
+            val ask = AboutFile.entries.find { it.text == message.ask } ?: return null
+            return File(message.id ?: return null, ask, message.path ?: return null, message.name ?: return null)
+        }
+
         private fun read(text: String) = readJson(text) {
             Format().apply {
                 fields { name ->
@@ -85,6 +124,10 @@ sealed interface PageMessage {
                         "headers" -> headers = texts()
                         "body" -> body = text()
                         "ask" -> ask = text()
+                        "from" -> from = text()
+                        "original" -> original = nextBoolean()
+                        "name" -> this@apply.name = text()
+                        "shares" -> shares = list { text() }
                         else -> skipValue()
                     }
                 }
@@ -118,3 +161,20 @@ fun Answer.toPage(id: String): String {
 fun Notices.Permission.toPage(asked: PageMessage.Notifications): String = JSONObject()
     .put("type", "notifications").put("id", asked.id).put("ask", asked.ask.text)
     .put("permission", name.lowercase()).toString()
+
+/** What the user picked. */
+fun List<PhoneFile>.toPage(asked: PageMessage.Pick): String =
+    JSONObject().put("type", "picked").put("id", asked.id).put("files", toJson()).toString()
+
+/** What other apps have shared. */
+fun SharedInbox.Contents.toPage(asked: PageMessage.Shared): String = JSONObject()
+    .put("type", "shared").put("id", asked.id).put("shares", JSONArray(shares)).put("waiting", isWaiting)
+    .put("files", files.toJson()).put("text", text).toString()
+
+private fun List<PhoneFile>.toJson() = JSONArray(map {
+    JSONObject().put("name", it.name).put("type", it.type).put("size", it.size).putOpt("path", it.path)
+})
+
+/** What came of opening or saving a file. */
+fun PageFiles.Status.toPage(asked: PageMessage.File): String =
+    JSONObject().put("type", "file").put("id", asked.id).put("status", text).toString()
