@@ -20,6 +20,8 @@ import dev.tippi.mobile.machines.Message
 import dev.tippi.mobile.machines.PhoneBench
 import dev.tippi.mobile.machines.base64
 import dev.tippi.mobile.machines.fromBase64
+import dev.tippi.mobile.push.ChatPlace
+import dev.tippi.mobile.push.notices
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketTimeoutException
@@ -109,7 +111,7 @@ class MachinePageTest {
         FakeWebUI(HTML, answers(storage.host(mac.id))).serve(mac)
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
+        val page = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
         try {
             page.open()
             assertEquals(MachinePage.State.Open, page.state)
@@ -129,6 +131,39 @@ class MachinePageTest {
         assertEquals(200, heard[0]["status"])
         assertEquals("änswer".encodeToByteArray().base64, heard[1]["body"])
         assertFalse(heard[2].has("more"))
+    }
+
+    @Test
+    fun thePageHearsWhetherNotificationsAreAllowed() = test {
+        js("ask({ type: 'notifications', id: 'a', ask: 'permission' })")
+        val heard = heard(1).getJSONObject(0)
+        assertEquals(listOf("notifications", "a", "permission"), listOf("type", "id", "ask").map { heard[it] })
+        assertTrue(heard["permission"] in setOf("granted", "denied", "undetermined"))
+    }
+
+    @Test
+    fun aChatIsShownAndTheAppKnowsWhichOne() = test {
+        val chats = mutableListOf<String?>()
+        page.onChat = { chats += it }
+        val id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+        page.show(requireNotNull(ChatPlace.of(id, id)))
+        until { chats.lastOrNull() == id }
+        while (js("location.pathname + location.search") != "/chat/$id?focus=$id") delay(20.milliseconds)
+        js("history.pushState(null, '', '/chats')")
+        until { chats.last() == null }
+    }
+
+    @Test
+    fun aPageThatIsNotOpenYetOpensOnTheChat() = test {
+        val new = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
+        val id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+        val chats = mutableListOf<String?>()
+        new.onChat = { chats += it }
+        new.show(requireNotNull(ChatPlace.of(id)))
+        new.open()
+        until { chats.isNotEmpty() }
+        assertEquals(listOf<String?>(id), chats)
+        new.close()
     }
 
     @Test
@@ -345,7 +380,7 @@ class MachinePageTest {
     fun backOnScreenItTriesAgainOrLooksForANewerVersion() = test {
         // Nothing saved, and the machine can't be asked.
         bench.phone.isOnScreen = false
-        val new = MachinePage(mac.id, bench.phone, WebStorage(root.resolve("other"), context), context, oldestWebView = 0)
+        val new = MachinePage(mac.id, bench.phone, bench.notices(), WebStorage(root.resolve("other"), context), context, oldestWebView = 0)
         new.open()
         assertEquals(MachinePage.State.Unreachable, new.state)
         bench.phone.isOnScreen = true
@@ -365,7 +400,7 @@ class MachinePageTest {
         FakeWebUI("$HTML<img src='/v1/slow'>", emptyMap()).serve(mac)
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
+        val page = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
         coroutineScope {
             val opening = launch { page.open() }
             fun asked(path: String) = mac.received.filterIsInstance<Message.Request>().filter { it.path == path }
@@ -399,7 +434,7 @@ class MachinePageTest {
         mac.reply = { if (it is Message.Request && it.path == "/app.js") emptyList() else usual(it) }
         bench.phone.isOnScreen = true
         bench.pair(mac.code())
-        val page = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
+        val page = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
         val opening = MainScope().launch { page.open() }
         until { mac.received.any { it is Message.Request && it.path == "/app.js" } }
         bench.phone.isOnScreen = false
@@ -452,7 +487,7 @@ class MachinePageTest {
 
     @Test
     fun aWebViewThatIsTooOldIsNotUsed() = test {
-        val new = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 9999)
+        val new = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 9999)
         new.open()
         assertEquals(MachinePage.State.NeedsWebView, new.state)
         assertNull(new.view)
@@ -487,7 +522,7 @@ class MachinePageTest {
         storage.deleteAll(besides = emptyList())
         assertFalse(storage.folder(mac.id).exists())
         // A new page at the old address finds nothing there.
-        val new = MachinePage(mac.id, bench.phone, storage, context, oldestWebView = 0)
+        val new = MachinePage(mac.id, bench.phone, bench.notices(), storage, context, oldestWebView = 0)
         new.open()
         Opened(bench, mac, new).apply { untilShown() }.let { assertEquals("undefined", it.js(stores)) }
         new.close()

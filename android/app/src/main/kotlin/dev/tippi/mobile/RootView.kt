@@ -1,7 +1,11 @@
 package dev.tippi.mobile
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +27,7 @@ import dev.tippi.mobile.machines.MachinesView
 import dev.tippi.mobile.machines.Phone
 import dev.tippi.mobile.pairing.PairingQuestion
 import dev.tippi.mobile.pairing.PairingView
+import dev.tippi.mobile.push.Notices
 import dev.tippi.mobile.web.MachinePage
 import dev.tippi.mobile.web.MachinePageView
 import dev.tippi.mobile.web.WebStorage
@@ -37,7 +42,7 @@ private enum class Sheet { Machines, Pairing }
  */
 @Composable
 fun RootView(
-    phone: Phone, wantsMachines: Boolean, oldestWebView: Int = MachinePage.OLDEST_WEB_VIEW,
+    phone: Phone, notices: Notices, wantsMachines: Boolean, oldestWebView: Int = MachinePage.OLDEST_WEB_VIEW,
     onMachinesShown: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -61,21 +66,58 @@ fun RootView(
         settings.edit { putString("machine", machine) }
     }
 
+    /**
+     * Opens the chat of a notification that was tapped. If its machine's page isn't there yet, that opens on
+     * the chat.
+     */
+    fun openWanted() {
+        val wanted = notices.wanted ?: return
+        if (phone.machines.all.none { it.id == wanted.machine }) {
+            notices.wanted = null
+            return
+        }
+        choose(wanted.machine.text)
+        sheet = null
+        val opened = page?.takeIf { it.machine == wanted.machine } ?: return
+        notices.wanted = null
+        opened.show(wanted.chat)
+    }
+
+    val permissionQuestion = rememberLauncherForActivityResult(RequestPermission()) { notices.setAnswered() }
+    DisposableEffect(notices) {
+        // `Notices` asks only where there is such a permission.
+        @SuppressLint("InlinedApi")
+        notices.onAsk = { permissionQuestion.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        onDispose { notices.onAsk = null }
+    }
+    LaunchedEffect(notices.wanted) { openWanted() }
+
     LifecycleStartEffect(Unit) {
         if (hasAppeared) scope.launch { page?.refresh() }
         hasAppeared = true
+        scope.launch { notices.tidyUp() }
+        scope.launch { notices.arrange() }
         onStopOrDispose {}
     }
     LaunchedEffect(current?.id.takeIf { hasAppeared }) {
         page?.close()
         page = null
+        notices.visible = null
         if (!hasAppeared || current == null) return@LaunchedEffect
-        val new = MachinePage(current.id, phone, storage, context, oldestWebView)
+        val new = MachinePage(current.id, phone, notices, storage, context, oldestWebView)
         new.onMachines = { sheet = Sheet.Machines }
+        new.onChat = { chat -> notices.visible = chat?.let { Notices.VisibleChat(current.id, it) } }
         page = new
+        openWanted()
         new.open()
     }
-    DisposableEffect(Unit) { onDispose { page?.close() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            page?.close()
+            // `Notices` outlives this screen.
+            notices.visible = null
+        }
+    }
 
     LaunchedEffect(wantsMachines) {
         if (wantsMachines && machines.isNotEmpty() && sheet == null) sheet = Sheet.Machines
@@ -88,6 +130,8 @@ fun RootView(
         // The pairing screen is then the only one, and nothing is on top of it.
         if (ids.isEmpty()) sheet = null
         ids.find { it !in known }?.let { choose(it.text) }
+        // Not as part of this effect, which the next change ends.
+        if (ids != known) scope.launch { notices.arrange() }
         known = ids
         // At the start too, for what couldn't be deleted before.
         storage.deleteAll(besides = ids)

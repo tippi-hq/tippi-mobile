@@ -12,7 +12,7 @@ import dev.tippi.mobile.link.until
 import kotlinx.coroutines.CoroutineScope
 
 /** A phone on a bench: its relays are pretend ones, and answer however the test likes. */
-class PhoneBench(scope: CoroutineScope, file: LockedFile) {
+class PhoneBench(val scope: CoroutineScope, file: LockedFile) {
     val machines = Machines(file)
     val relays = mutableListOf<FakeRelay>()
     val hosts = mutableListOf<String>()
