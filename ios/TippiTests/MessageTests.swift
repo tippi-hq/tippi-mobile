@@ -50,6 +50,13 @@ import Testing
       name(#"{"type":"part","id":"a","n":1,"body":"\#(body)","more":true}"#) == .cancel(id: "a"))
   }
 
+  @Test func contentThatWasCutOffIsNotTakenForTheWhole() throws {
+    let packed = try Deflate.pack(Bytes((0..<20_000).map { UInt8($0 % 251) }))
+    for length in [1, packed.count / 2, packed.count - 1] {
+      #expect(Deflate.unpack(packed.prefix(length), atMost: 20_000) == nil)
+    }
+  }
+
   @Test func aSmallMessageCannotFillTheMemory() throws {
     let allowed = Bytes(repeating: 0, count: 1024 * 1024)
     let fits = Message.part(id: "a", number: 1, .init(content: allowed))

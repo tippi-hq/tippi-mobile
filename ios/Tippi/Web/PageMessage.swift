@@ -76,6 +76,9 @@ struct PageAnswer: Encodable {
   }
 
   init(refusing id: String, status: Int) {
-    (type, self.id, self.status, headers) = ("response", id, status, [:])
+    let reason = status == 413 ? "The request is too large" : "The app can’t send this request"
+    (type, self.id, self.status) = ("response", id, status)
+    headers = ["content-type": "application/json"]
+    body = Data(#"{"error":"\#(reason)"}"#.utf8).base64EncodedString()
   }
 }

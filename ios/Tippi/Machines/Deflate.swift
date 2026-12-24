@@ -8,18 +8,35 @@ enum Deflate {
     try (Data(content) as NSData).compressed(using: .zlib) as Data
   }
 
-  /// Returns nil if it is damaged, or unpacks to more than `limit` bytes.
+  /// Returns nil if it is damaged or cut off, or unpacks to more than `limit` bytes.
   static func unpack(_ packed: Data, atMost limit: Int) -> Bytes? {
     guard !packed.isEmpty else { return nil }
-    // One byte more, to tell content that just fits from content that was cut off.
+    let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
+    defer { stream.deallocate() }
+    guard
+      compression_stream_init(stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB)
+        == COMPRESSION_STATUS_OK
+    else { return nil }
+    defer { compression_stream_destroy(stream) }
+    // Decoding a whole buffer at once is simpler, but doesn't tell when its end is missing.
+    var status = COMPRESSION_STATUS_ERROR
+    // One byte more, because the end is seen only while there is room.
     let content = Bytes(unsafeUninitializedCapacity: limit + 1) { buffer, count in
-      count = packed.withUnsafeBytes { source in
+      packed.withUnsafeBytes { source in
         guard let to = buffer.baseAddress, let from = source.bindMemory(to: UInt8.self).baseAddress
-        else { return 0 }
-        return compression_decode_buffer(
-          to, buffer.count, from, source.count, nil, COMPRESSION_ZLIB)
+        else { return }
+        (stream.pointee.src_ptr, stream.pointee.src_size) = (from, source.count)
+        (stream.pointee.dst_ptr, stream.pointee.dst_size) = (to, buffer.count)
+        // It may stop early and want to be called again. Without progress, there is nothing left to read.
+        var room = 0
+        repeat {
+          room = stream.pointee.dst_size
+          status = compression_stream_process(stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+        } while status == COMPRESSION_STATUS_OK && (1..<room).contains(stream.pointee.dst_size)
+        count = buffer.count - stream.pointee.dst_size
       }
     }
-    return content.isEmpty || content.count > limit ? nil : content
+    guard status == COMPRESSION_STATUS_END, (1...limit).contains(content.count) else { return nil }
+    return content
   }
 }
