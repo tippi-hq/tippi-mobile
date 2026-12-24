@@ -40,6 +40,8 @@
     <string name="page_opening">Connecting to %1$s…</string>
     <string name="page_unreachable">Can\'t reach %1$s</string>
     <string name="page_unreachable_detail">Check that tippi is open there, and that both are online.</string>
+    <string name="page_unanswered">No answer from %1$s</string>
+    <string name="page_unanswered_detail">Its tippi may be too old for this app. Update tippi there, then try again.</string>
     <string name="page_try_again">Try again</string>
     <string name="page_needs_web_view">Android System WebView needs an update</string>
     <string name="page_needs_web_view_detail">Update it in the Play Store, then open tippi again.</string>

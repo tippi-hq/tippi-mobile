@@ -110,12 +110,12 @@ class MachinePageTest {
 
     private fun newPage(
         mac: FakeMachine, bench: PhoneBench, storage: WebStorage = this.storage, oldestWebView: Int = 0,
-        drawingLimit: Duration = 15.seconds,
+        drawingLimit: Duration = 15.seconds, patience: Duration = 45.seconds,
     ): MachinePage {
         inbox = SharedInbox(context, bench.scope, picked)
         return MachinePage(
             mac.id, bench.phone, bench.notices(), storage, context, screen, picked, inbox, oldestWebView,
-            drawingLimit)
+            drawingLimit, patience)
     }
 
     @After
@@ -469,6 +469,27 @@ class MachinePageTest {
             opening.join()
         }
         new.close()
+    }
+
+    /** An old tippi can pair, but ignores what the app asks for, doesn't have it, or answers something else. */
+    @Test
+    fun aMachineThatIsTooOldIsToldApartFromOneThatIsGone() = test {
+        val usual = mac.reply
+        for (status in listOf(null, 404, 200)) {
+            mac.reply = {
+                if (it !is Message.Request || status == null) emptyList()
+                else listOf(Message.Response(it.id, status, emptyMap(), Message.Part()))
+            }
+            val new = newPage(
+                mac, bench, WebStorage(root.resolve("old $status"), context), patience = 2.seconds)
+            new.open()
+            assertEquals(MachinePage.State.Unanswered, new.state)
+            // Updated in the meantime.
+            mac.reply = usual
+            new.refresh()
+            assertEquals(MachinePage.State.Open, new.state)
+            new.close()
+        }
     }
 
     @Test

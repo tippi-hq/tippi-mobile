@@ -27,6 +27,7 @@ import dev.tippi.mobile.files.PageFiles
 import dev.tippi.mobile.files.PickedFiles
 import dev.tippi.mobile.files.SharedInbox
 import dev.tippi.mobile.link.DeviceID
+import dev.tippi.mobile.link.LinkError
 import dev.tippi.mobile.link.LinkException
 import dev.tippi.mobile.machines.Answer
 import dev.tippi.mobile.machines.Phone
@@ -49,6 +50,7 @@ class MachinePage(
     val machine: DeviceID, private val phone: Phone, private val notices: Notices, storage: WebStorage,
     private val context: Context, screen: FileScreen, picked: PickedFiles, private val inbox: SharedInbox,
     private val oldestWebView: Int = OLDEST_WEB_VIEW, private val drawingLimit: Duration = 15.seconds,
+    patience: Duration = 45.seconds,
 ) {
     enum class State {
         Opening,
@@ -56,6 +58,9 @@ class MachinePage(
 
         /** There is no copy yet, and the machine can't be reached. */
         Unreachable,
+
+        /** There is no copy yet, and the machine gives none. An old tippi can pair, and knows of no more. */
+        Unanswered,
 
         /** The phone's web view is too old for the web UI, or to tell the page from a frame in it. */
         NeedsWebView,
@@ -100,7 +105,7 @@ class MachinePage(
     /** The files on their way to the phone's own apps. */
     private val errands = MainScope()
     private val saved = SavedUI(storage.folder(machine)) { path ->
-        withContext(Dispatchers.Main) { phone.download(path, machine) }
+        withContext(Dispatchers.Main) { phone.download(path, machine, patience) }
     }
     private val loads = PageLoads(scope, machine, phone, saved, picked)
     private val files = PageFiles(context, machine, phone, screen, picked, inbox)
@@ -128,8 +133,9 @@ class MachinePage(
         state = State.Opening
         try {
             loads.version = saved.open()
-        } catch (_: LinkException) {
-            state = State.Unreachable
+        } catch (failure: LinkException) {
+            val isThere = failure.error == LinkError.Timeout || failure.error == LinkError.Refused
+            state = if (isThere) State.Unanswered else State.Unreachable
             return
         }
         hasDrawn = false
@@ -160,7 +166,7 @@ class MachinePage(
     suspend fun refresh() = when (state) {
         State.Opening -> Unit
         State.Open -> update()
-        State.Unreachable, State.NeedsWebView -> open()
+        State.Unreachable, State.Unanswered, State.NeedsWebView -> open()
     }
 
     /** Ends the page and whatever it still waits for. */
