@@ -2,7 +2,7 @@
 enum LinkError: Error {
   case offline, notPaired, codeUnknown, tooManyPeers, tooManyFinds
   case closed, timeout, sessionLost, tooLarge, signInFailed
-  /// The typed code led to a device, but its secret half was wrong. The code is used up.
+  /// The typed code led to a device, but its secret was wrong. The code is used up.
   case codeWrong
   case differentRelay
   /// Another pairing is still under way.
