@@ -49,6 +49,8 @@ jobs:
           api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
+          # About what a real phone gives an app. The oldest image's own 16 MB are too few for the tests.
+          heap-size: 256M
           working-directory: android
           # Gradle doesn't say which tests failed.
           script: ./gradlew connectedDebugAndroidTest || { grep -rh -B1 -A3 '<failure' app/build/outputs/androidTest-results; exit 1; }
