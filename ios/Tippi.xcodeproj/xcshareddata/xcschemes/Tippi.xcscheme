@@ -9,6 +9,9 @@
   </BuildAction>
   <TestAction buildConfiguration="Debug" shouldUseLaunchSchemeArgsEnv="YES">
     <Testables>
+      <TestableReference skipped="NO" parallelizable="NO">
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="719910000000000000000033" BuildableName="TippiTests.xctest" BlueprintName="TippiTests" ReferencedContainer="container:Tippi.xcodeproj"/>
+      </TestableReference>
       <TestableReference skipped="NO">
         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="719910000000000000000008" BuildableName="TippiUITests.xctest" BlueprintName="TippiUITests" ReferencedContainer="container:Tippi.xcodeproj"/>
       </TestableReference>
