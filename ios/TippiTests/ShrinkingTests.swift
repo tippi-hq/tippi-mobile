@@ -63,8 +63,10 @@ import UniformTypeIdentifiers
   }
 
   @Test func whatIsNoPhotoStaysAsItIs() async throws {
-    for type in [UTType.gif, .svg, .pdf, .zip] {
-      let file = LocalFile(url: folder.appending(path: "a"), name: "a", type: type)
+    // iOS could read all of these as a picture.
+    let picture = try photo(.png, width: 20, height: 20).url
+    for type in [UTType.gif, .svg, try #require(UTType("com.adobe.photoshop-image")), .pdf, .zip] {
+      let file = LocalFile(url: picture, name: "a", type: type)
       #expect(try await file.shrunk(in: folder).url == file.url)
     }
   }
