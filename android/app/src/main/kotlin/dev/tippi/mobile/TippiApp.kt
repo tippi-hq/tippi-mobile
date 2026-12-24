@@ -6,6 +6,8 @@ import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.tippi.mobile.files.PickedFiles
+import dev.tippi.mobile.files.SharedInbox
 import dev.tippi.mobile.link.LinkException
 import dev.tippi.mobile.machines.LockedFile
 import dev.tippi.mobile.machines.Machines
@@ -26,6 +28,10 @@ class TippiApp : Application() {
     var notices: Notices? = null
         private set
 
+    private val scope = MainScope()
+    val picked by lazy { PickedFiles(cacheDir.resolve("files")) }
+    val inbox by lazy { SharedInbox(this, scope, picked) }
+
     /** Reads the keys, unless that has already worked. */
     fun openPhone() {
         if (phone != null) return
@@ -35,7 +41,6 @@ class TippiApp : Application() {
             return
         }
         val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
-        val scope = MainScope()
         val phone = Phone(scope, machines, name ?: Build.MODEL)
         val google = Google(this)
         val wakeKeys = WakeKeys(phone, PushRelay(google::prove))

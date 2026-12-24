@@ -16,6 +16,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.WebViewFeature
+import dev.tippi.mobile.files.FakeScreen
+import dev.tippi.mobile.files.PickedFiles
+import dev.tippi.mobile.files.SharedInbox
 import dev.tippi.mobile.link.FakeMachine
 import dev.tippi.mobile.link.FakeRelay
 import dev.tippi.mobile.machines.LockedFile
@@ -50,6 +53,8 @@ class RootViewTest {
     private val context = instrumentation.targetContext
     private val file = context.noBackupFilesDir.resolve("test phone")
     private val scope = MainScope()
+    private val picked = PickedFiles(context.cacheDir.resolve("test files"))
+    private val inbox = SharedInbox(context, scope, picked)
     private val mac = FakeMachine()
     private val board = FakeBoard()
     private lateinit var bench: PhoneBench
@@ -69,7 +74,9 @@ class RootViewTest {
             bench.phone.isOnScreen = true
             notices = bench.notices(board)
             activity.setContent {
-                RootView(bench.phone, notices, wantsMachines, oldestWebView = 0) { wantsMachines = false }
+                RootView(bench.phone, notices, FakeScreen(), picked, inbox, wantsMachines, oldestWebView = 0) {
+                    wantsMachines = false
+                }
             }
         }
     }
@@ -291,7 +298,9 @@ class RootViewTest {
     fun whatAnEarlierRunLeftIsDeletedAtTheStart() {
         val left = context.filesDir.resolve("web/left")
         assertTrue(left.mkdirs())
-        app.onActivity { it.setContent { RootView(bench.phone, notices, false, oldestWebView = 0) {} } }
+        app.onActivity {
+            it.setContent { RootView(bench.phone, notices, FakeScreen(), picked, inbox, false, oldestWebView = 0) {} }
+        }
         waitUntil("the deleting") { !left.exists() }
     }
 

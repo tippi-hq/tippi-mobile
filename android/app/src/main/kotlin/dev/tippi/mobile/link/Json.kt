@@ -57,3 +57,10 @@ fun JsonReader.number(): Int {
 
 /** An object whose values are all texts. */
 fun JsonReader.texts(): Map<String, String> = buildMap { fields { put(it, text()) } }
+
+/** A list whose values are all of one kind. */
+fun <T> JsonReader.list(read: JsonReader.() -> T): List<T> = buildList {
+    beginArray()
+    while (peek() != JsonToken.END_ARRAY) add(read())
+    endArray()
+}

@@ -208,6 +208,9 @@ whichever app the user picks on Android. It answers with `file`, the same `id`, 
 the file no longer than that takes. One that another Android app has opened stays until tippi's next start, because
 that app may still be reading it.
 
+On Android, the system may end tippi while the user is in the camera, a picker or the save screen. What they chose
+there is then lost, and they have to choose it again.
+
 ## Push
 
 - **A push says nothing:** no names, no text, no IDs of chats. The phone then fetches the news over the

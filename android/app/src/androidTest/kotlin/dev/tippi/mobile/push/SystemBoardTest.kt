@@ -49,7 +49,8 @@ class SystemBoardTest {
     private fun waitFor(count: Int): List<ShownNotice> {
         val start = SystemClock.uptimeMillis()
         while (board.shown().size != count) {
-            assertTrue("Waited too long for $count", SystemClock.uptimeMillis() - start < 5000)
+            val found = manager.activeNotifications.map { "${it.tag} ${it.notification.group}" }
+            assertTrue("Waited too long for $count: $found", SystemClock.uptimeMillis() - start < 5000)
             SystemClock.sleep(20)
         }
         return board.shown()
