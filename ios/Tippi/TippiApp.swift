@@ -37,33 +37,3 @@ struct TippiApp: App {
     return machines.map { Phone($0, name: UIDevice.current.name) }
   }
 }
-
-/// Pairing until there is a machine, then the machines.
-struct RootView: View {
-  let phone: Phone
-  /// Whether the pairing screen is open on top of the machines.
-  @State private var isAdding = false
-
-  var body: some View {
-    Group {
-      // A machine is saved shortly before its pairing is finished.
-      if phone.machines.all.isEmpty || phone.pairing == .underway && !isAdding {
-        PairingView(phone: phone)
-      } else {
-        MachinesView(phone: phone, isAdding: $isAdding)
-      }
-    }
-    .modifier(PairingQuestion(phone: phone, isOnTop: !isAdding || phone.machines.all.isEmpty))
-    // The pairing screen is then the only one, and nothing is on top of it.
-    .onChange(of: phone.machines.all.isEmpty) { if phone.machines.all.isEmpty { isAdding = false } }
-    .onChange(of: phone.pairing) { before, now in
-      if before == .underway, now == .idle { isAdding = false }
-      // A link can start a pairing from here too, and its result has to be seen. So does that of one whose
-      // screen was swiped away.
-      switch now {
-      case .underway, .failed: if !phone.machines.all.isEmpty { isAdding = true }
-      case .idle, .asking: break
-      }
-    }
-  }
-}
