@@ -93,8 +93,12 @@ import Testing
     await keys.settle()
     #expect(await server.asked == ["register", "register", "register"])
     #expect(Set(given).count == 1)
+    // A clock that was set back changes nothing about that.
+    clock.now -= 60 * 60
+    await keys.settle()
+    #expect(await server.asked.count == 4)
     // Again each time, because the machine may have dropped a key that no longer worked.
-    #expect(given.count == 3)
+    #expect(given.count == 4)
   }
 
   @Test func aKeyIsForgottenWhenNotificationsAreOffOrTheMachineIsUnpaired() async throws {
@@ -114,6 +118,15 @@ import Testing
     try bench.phone.unpair(try #require(bench.machines.all.first))
     await keys.settle()
     #expect(await server.asked.suffix(2) == ["register", "forget"])
+  }
+
+  @Test func aMachineThatIsPairedAnewIsGivenItsKeyAgain() async throws {
+    await keys.settle()
+    try await bench.pair(mac)
+    await keys.settle()
+    #expect(given.count == 2)
+    #expect(Set(given).count == 1)
+    #expect(await server.asked == ["register"])
   }
 
   @Test func whatTheRelayRefusesIsTriedAgainWithTheSameKey() async throws {

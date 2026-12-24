@@ -3,6 +3,8 @@ import UserNotifications
 /// The notifications this app has on the phone.
 @MainActor
 protocol NoticeBoard {
+  /// Whether the user allows any.
+  func allowed() async -> UNAuthorizationStatus
   func shown() async -> [ShownNotice]
   func add(_ notice: UNNotificationContent, id: String) async
   func remove(_ ids: [String])
@@ -12,7 +14,7 @@ protocol NoticeBoard {
 /// beside it.
 struct ShownNotice: Equatable {
   let id: String
-  /// Nil for a push whose news couldn't be fetched.
+  /// Nil for one that says only that there is news.
   let about: NoticeOrigin?
 }
 
@@ -43,7 +45,20 @@ struct NoticeOrigin: Equatable {
   }
 }
 
+extension UNNotificationContent {
+  /// Says only that there is news. It is in the app, because a push could say anything if the relay were
+  /// dishonest.
+  static var unnamed: UNNotificationContent {
+    let content = UNMutableNotificationContent()
+    content.title = "tippi"
+    content.body = "There’s news from one of your machines."
+    return content
+  }
+}
+
 extension UNUserNotificationCenter: NoticeBoard {
+  func allowed() async -> UNAuthorizationStatus { await notificationSettings().authorizationStatus }
+
   func shown() async -> [ShownNotice] {
     await deliveredNotifications().map {
       ShownNotice(id: $0.request.identifier, about: NoticeOrigin($0.request.content))
@@ -93,8 +108,11 @@ extension NoticeBoard {
     }
     let over = shown.filter { $0.about.map(isOver) ?? false }
     if !over.isEmpty { remove(over.map(\.id)) }
+    let kept = shown.compactMap(\.about).filter { !isOver($0) }
     return all.flatMap { machine, news in
       news.notices.map { ReadyNotice($0, from: machine, isOnlyMachine: isOnlyMachine) }
-    }.filter { new in !shown.contains { $0.about?.notice == new.origin.notice && $0.about?.machine == new.origin.machine } }
+    }.filter { new in
+      !kept.contains { $0.machine == new.origin.machine && $0.notice == new.origin.notice }
+    }
   }
 }

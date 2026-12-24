@@ -24,6 +24,7 @@ final class MachinePage: NSObject {
   @ObservationIgnored var onChat: (String?) -> Void = { _ in }
   @ObservationIgnored let machine: DeviceID
   @ObservationIgnored private let phone: Phone
+  @ObservationIgnored private let notices: Notices
   @ObservationIgnored private let saved: SavedUI
   @ObservationIgnored private var version: WebUI?
   @ObservationIgnored private var isUpdating = false
@@ -42,9 +43,10 @@ final class MachinePage: NSObject {
     var request: String?
   }
 
-  init(_ machine: DeviceID, on phone: Phone, storage: WebStorage) {
+  init(_ machine: DeviceID, on phone: Phone, storage: WebStorage, notices: Notices = .shared) {
     self.machine = machine
     self.phone = phone
+    self.notices = notices
     saved = SavedUI(in: storage.folder(for: machine)) { [weak phone] path in
       try await phone?.download(path, from: machine) ?? { throw LinkError.closed }()
     }
@@ -154,16 +156,15 @@ final class MachinePage: NSObject {
       if let request = requests.removeValue(forKey: id) { phone.cancel(request) }
     case .refused(let id, let status): tell(PageAnswer(refusing: id, status: status))
     case .machines: onMachines()
-    case .notifications(let ask): Task { await answer(ask) }
+    case .notifications(let id, let ask): Task { await answer(ask, id: id) }
     case nil: break
     }
   }
 
-  private func answer(_ ask: PageMessage.AboutNotifications) async {
-    let notices = Notices.shared
+  private func answer(_ ask: PageMessage.AboutNotifications, id: String) async {
     if ask == .settings { notices.openSettings() }
     let permission = await ask == .request ? notices.request() : notices.permission()
-    tell(NotificationsAnswer(ask: ask, permission: permission))
+    tell(NotificationsAnswer(id: id, ask: ask, permission: permission))
   }
 
   private func tell(_ answer: some Encodable) {

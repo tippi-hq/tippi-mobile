@@ -99,6 +99,7 @@ struct RootView: View {
   private func openPage() async {
     page?.forgetRequests()
     page = nil
+    notices.visible = nil
     guard hasAppeared, let current else { return }
     let page = MachinePage(current.id, on: phone, storage: storage)
     page.onMachines = { sheet = .machines }

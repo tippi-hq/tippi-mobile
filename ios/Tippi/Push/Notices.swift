@@ -23,6 +23,7 @@ final class Notices: NSObject {
   @ObservationIgnored private var phone: Phone?
   @ObservationIgnored private var wakeKeys: WakeKeys?
   @ObservationIgnored private var board: any NoticeBoard = UNUserNotificationCenter.current()
+  @ObservationIgnored private var turn: Task<Void, Never>?
 
   func start(_ phone: Phone, wakeKeys: WakeKeys? = nil, board: (any NoticeBoard)? = nil) {
     self.phone = phone
@@ -33,7 +34,7 @@ final class Notices: NSObject {
   // MARK: Permission
 
   func permission() async -> Permission {
-    switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+    switch await board.allowed() {
     case .notDetermined: .undetermined
     case .denied: .denied
     default: .granted
@@ -57,6 +58,7 @@ final class Notices: NSObject {
 
   /// Brings everything up to date when the app comes on screen, or is paired with another machine.
   func arrange() async {
+    await clearUnpaired()
     let permission = await permission()
     guard permission != .undetermined else { return }
     wakeKeys?.isAllowed = permission == .granted
@@ -74,24 +76,42 @@ final class Notices: NSObject {
 
   /// The user is here now: takes back what is over, and what only said that there is news.
   func tidyUp() async {
-    let unnamed = await board.shown().filter { $0.about == nil }
-    if !unnamed.isEmpty { board.remove(unnamed.map(\.id)) }
-    await clearVisible()
-    guard let phone else { return }
-    let all = await phone.news(from: phone.machines.all)
-    _ = await board.update(with: all, isOnlyMachine: true)
-    for (machine, news) in all { await phone.setTold(news.withdrawn, to: machine.id) }
+    await inTurn { [self] in
+      await clear { $0.about == nil }
+      await clearVisible()
+      guard let phone else { return }
+      let all = await phone.news(from: phone.machines.all)
+      _ = await board.update(with: all, isOnlyMachine: true)
+      for (machine, news) in all { await phone.setTold(withdrawn: news.withdrawn, to: machine.id) }
+    }
   }
 
   /// A push came while the app has the connection, so the extension has left it alone.
   func showNews() async {
-    guard let phone else { return }
-    let all = await phone.news(from: phone.machines.all)
-    let new = await board.update(with: all, isOnlyMachine: phone.machines.all.count == 1)
-    for notice in new where !isVisible(notice.origin) { await board.add(notice.content, id: notice.id) }
-    for (machine, news) in all {
-      await phone.setTold(news.notices.map(\.id) + news.withdrawn, to: machine.id)
+    await inTurn { [self] in
+      guard let phone else { return }
+      let paired = phone.machines.all
+      let all = await phone.news(from: paired)
+      let new = await board.update(with: all, isOnlyMachine: paired.count == 1)
+      for notice in new where !isVisible(notice.origin) {
+        await board.add(notice.content, id: notice.id)
+      }
+      if new.isEmpty, all.count < paired.count { await board.add(.unnamed, id: "unnamed") }
+      for (machine, news) in all {
+        await phone.setTold(shown: news.notices.map(\.id), withdrawn: news.withdrawn, to: machine.id)
+      }
     }
+  }
+
+  /// Two at once would both find that a notice isn't shown yet.
+  private func inTurn(_ work: @escaping () async -> Void) async {
+    let before = turn
+    let task = Task {
+      await before?.value
+      await work()
+    }
+    turn = task
+    await task.value
   }
 
   func isVisible(_ origin: NoticeOrigin) -> Bool {
@@ -99,9 +119,17 @@ final class Notices: NSObject {
       && visible?.chat == origin.chat.sessionId
   }
 
-  private func clearVisible() async {
-    let seen = await board.shown().filter { $0.about.map(isVisible) ?? false }
-    if !seen.isEmpty { board.remove(seen.map(\.id)) }
+  private func clearVisible() async { await clear { $0.about.map(isVisible) ?? false } }
+
+  /// A machine that isn't paired any more can't take them back itself.
+  private func clearUnpaired() async {
+    guard let paired = phone?.machines.all.map(\.id) else { return }
+    await clear { $0.about.map { !paired.contains($0.machine) } ?? false }
+  }
+
+  private func clear(_ isGone: (ShownNotice) -> Bool) async {
+    let gone = await board.shown().filter(isGone)
+    if !gone.isEmpty { board.remove(gone.map(\.id)) }
   }
 }
 
@@ -112,8 +140,10 @@ extension Notices: @preconcurrency UNUserNotificationCenterDelegate {
     withCompletionHandler present: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
     let origin = NoticeOrigin(notification.request.content)
-    if origin == nil { Task { await showNews() } }
-    present(origin.map(isVisible) ?? true ? [] : [.banner, .list, .sound])
+    // Not one that `showNews` has added itself.
+    let isPush = origin == nil && notification.request.trigger is UNPushNotificationTrigger
+    if isPush { Task { await showNews() } }
+    present(isPush || origin.map(isVisible) ?? false ? [] : [.banner, .list, .sound])
   }
 
   func userNotificationCenter(

@@ -71,7 +71,11 @@ import WebKit
     }
     bench.phone.isOnScreen = true
     try await bench.pair(mac)
-    page = MachinePage(mac.id, on: bench.phone, storage: WebStorage(in: folder))
+    let board = FakeBoard()
+    board.allows = .denied
+    let notices = Notices()
+    notices.start(bench.phone, board: board)
+    page = MachinePage(mac.id, on: bench.phone, storage: WebStorage(in: folder), notices: notices)
     await page.open()
     while try await js("document.title") as? String != "page" { try await Task.sleep(for: .milliseconds(20)) }
   }
@@ -251,10 +255,10 @@ import WebKit
   }
 
   @Test func thePageHearsWhetherNotificationsAreAllowed() async throws {
-    try await js("ask({ type: 'notifications', ask: 'permission' })")
+    try await js("ask({ type: 'notifications', id: 'a', ask: 'permission' })")
     let answer = try await heard(1).first as? [String: String]
-    #expect(answer?["type"] == "notifications" && answer?["ask"] == "permission")
-    #expect(Notices.Permission(rawValue: answer?["permission"] ?? "") != nil)
+    #expect(answer?["type"] == "notifications" && answer?["id"] == "a")
+    #expect(answer?["ask"] == "permission" && answer?["permission"] == "denied")
   }
 
   @Test func whatIsLeftOfAnUnpairedMachineIsDeleted() async throws {

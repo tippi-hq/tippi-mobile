@@ -9,7 +9,7 @@ enum PageMessage: Equatable {
   case refused(id: String, status: Int)
   /// Opens the app's own list of paired machines.
   case machines
-  case notifications(AboutNotifications)
+  case notifications(id: String, AboutNotifications)
 
   /// What the page wants to know or do about notifications.
   enum AboutNotifications: String, Codable {
@@ -38,8 +38,8 @@ enum PageMessage: Equatable {
     switch message.type {
     case "machines": self = .machines
     case "notifications":
-      guard let ask = message.ask else { return nil }
-      self = .notifications(ask)
+      guard let id = message.id, let ask = message.ask else { return nil }
+      self = .notifications(id: id, ask)
     case "cancel":
       guard let id = message.id else { return nil }
       self = .cancel(id: id)
@@ -96,6 +96,7 @@ struct PageAnswer: Encodable {
 /// What the app says about notifications.
 struct NotificationsAnswer: Encodable {
   let type = "notifications"
+  let id: String
   let ask: PageMessage.AboutNotifications
   let permission: Notices.Permission
 }
