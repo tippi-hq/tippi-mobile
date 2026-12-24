@@ -28,7 +28,9 @@ import Testing
   @Test func theOthersAreReadToo() throws {
     #expect(PageMessage(#"{"type":"machines"}"#) == .machines)
     #expect(PageMessage(#"{"type":"cancel","id":"a"}"#) == .cancel(id: "a"))
-    #expect(PageMessage(#"{"type":"notifications","ask":"request"}"#) == .notifications(.request))
+    #expect(
+      PageMessage(#"{"type":"notifications","id":"a","ask":"request"}"#)
+        == .notifications(id: "a", .request))
   }
 
   @Test(arguments: [
@@ -55,7 +57,8 @@ import Testing
 
   @Test(arguments: [
     "", "null", "[]", #"{"type":"cancel"}"#, #"{"type":"request"}"#,
-    #"{"type":"notifications"}"#, #"{"type":"notifications","ask":"all"}"#,
+    #"{"type":"notifications"}"#, #"{"type":"notifications","ask":"request"}"#,
+    #"{"type":"notifications","id":"a","ask":"all"}"#,
   ])
   func whatIsNoMessageIsIgnored(text: String) { #expect(PageMessage(text) == nil) }
 }

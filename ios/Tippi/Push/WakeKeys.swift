@@ -27,7 +27,9 @@ final class WakeKeys {
     isSettling = true
     repeat {
       isAskedAgain = false
-      for machine in phone.machines.all {
+      for id in phone.machines.all.map(\.id) {
+        // Looked up again each time, because it may have been unpaired or paired anew in the meantime.
+        guard let machine = phone.machines.all.first(where: { $0.id == id }) else { continue }
         if isAllowed { try? await arrange(machine) } else { try? stop(machine) }
       }
       for key in phone.machines.oldWakeKeys {
@@ -45,8 +47,9 @@ final class WakeKeys {
   private func arrange(_ machine: Machine) async throws {
     guard let token else { return }
     var wake = machine.wake ?? Machine.Wake()
-    let isOld = wake.registeredAt.map { now().timeIntervalSince($0) > Self.lasts } ?? true
-    if isOld || wake.token != token {
+    // A clock that was set back would otherwise put it off for as long.
+    let isRecent = wake.registeredAt.map { (0..<Self.lasts) ~= now().timeIntervalSince($0) } ?? false
+    if !isRecent || wake.token != token {
       // Kept first, so that a key the relay may know is never lost.
       try phone.machines.setWake(wake, for: machine.id)
       try await relay.register(wake.key, token: token)
@@ -65,7 +68,8 @@ final class WakeKeys {
 
   /// Unless it was unpaired or paired anew in the meantime.
   private func save(_ wake: Machine.Wake, for machine: Machine) throws {
-    guard phone.machines.all.first(where: { $0.id == machine.id })?.wake?.key == wake.key else {
+    let current = phone.machines.all.first { $0.id == machine.id }
+    guard current?.secret == machine.secret, current?.wake?.key == wake.key else {
       throw LinkError.notPaired
     }
     try phone.machines.setWake(wake, for: machine.id)

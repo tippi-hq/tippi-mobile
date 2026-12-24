@@ -10,11 +10,16 @@ final class Visit: Asking {
 
   private let machines: SavedMachines
   private let socket: any Socket
+  private let isAppOnScreen: () -> Bool
   private let requests = Requests()
   private var connecting: Task<DeviceLink, any Error>?
 
-  init(_ machines: SavedMachines, over socket: (any Socket)? = nil) {
+  init(
+    _ machines: SavedMachines, over socket: (any Socket)? = nil,
+    isAppOnScreen: @escaping () -> Bool = { OnScreen.isSet }
+  ) {
     self.machines = machines
+    self.isAppOnScreen = isAppOnScreen
     self.socket = socket ?? SystemSocket(machines.relay, deviceID: machines.identity.deviceID)
   }
 
@@ -32,19 +37,22 @@ final class Visit: Asking {
       push.show()
     }
     last = turn
-    await turn.value
+    await withTaskCancellationHandler { await turn.value } onCancel: { turn.cancel() }
   }
 
-  /// The first notice takes the place of the push. The others are added beside it.
+  /// The first notice takes the place of the push, unless iOS has already shown that. The others are added
+  /// beside it.
   func showNews(as push: PendingPush, on board: any NoticeBoard) async {
     let paired = machines.all
     let all = await news(from: paired)
     let new = await board.update(with: all, isOnlyMachine: paired.count == 1)
-    if let first = new.first { push.use(first.content) }
-    for notice in new.dropFirst() { await board.add(notice.content, id: notice.id) }
+    let isReplaced = new.first.map { push.use($0.content) } ?? false
+    for notice in new.dropFirst(isReplaced ? 1 : 0) { await board.add(notice.content, id: notice.id) }
     await withTaskGroup { group in
       for (machine, news) in all {
-        group.addTask { await self.setTold(news.notices.map(\.id) + news.withdrawn, to: machine.id) }
+        group.addTask {
+          await self.setTold(shown: news.notices.map(\.id), withdrawn: news.withdrawn, to: machine.id)
+        }
       }
     }
   }
@@ -62,6 +70,8 @@ final class Visit: Asking {
 
   private func link() async throws -> DeviceLink {
     if let connecting { return try await connecting.value }
+    // The relay would end the app's connection for this one.
+    if isAppOnScreen() { throw LinkError.closed }
     let connecting = Task {
       try await DeviceLink.connect(
         to: machines.relay, as: machines.identity, secrets: machines,
@@ -84,18 +94,17 @@ final class PendingPush: @unchecked Sendable {
   // Unchecked, because iOS calls from any thread. The lock guards all of it.
   private let lock = NSLock()
   private var handler: ((UNNotificationContent) -> Void)?
-  private var content: UNNotificationContent
+  private var content = UNNotificationContent.unnamed
 
-  init(_ handler: @escaping (UNNotificationContent) -> Void) {
-    self.handler = handler
-    let content = UNMutableNotificationContent()
-    // Not what the push says, which could be anything if the relay were dishonest.
-    content.title = "tippi"
-    content.body = "There’s news from one of your machines."
-    self.content = content
+  init(_ handler: @escaping (UNNotificationContent) -> Void) { self.handler = handler }
+
+  /// Returns false if it comes too late.
+  func use(_ content: UNNotificationContent) -> Bool {
+    lock.withLock {
+      if handler != nil { self.content = content }
+      return handler != nil
+    }
   }
-
-  func use(_ content: UNNotificationContent) { lock.withLock { self.content = content } }
 
   /// Only the first time counts: iOS ends the extension soon after.
   func show() {

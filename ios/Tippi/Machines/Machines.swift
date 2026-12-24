@@ -89,6 +89,8 @@ final class Machines: PeerSecrets {
       $0.leaving.removeAll { $0 == machine }
       if let index = $0.all.firstIndex(where: { $0.id == machine }) {
         $0.all[index].secret = secret
+        // The machine may have thrown the key away with the old pairing.
+        $0.all[index].wake?.isGiven = false
       } else {
         $0.all.append(Machine(id: machine, secret: secret))
       }
@@ -123,7 +125,9 @@ final class Machines: PeerSecrets {
 
   /// Without one, the machine can't wake this phone any more, once tippi's relay has heard.
   func setWake(_ wake: Machine.Wake?, for machine: DeviceID) throws {
-    guard let index = saved.all.firstIndex(where: { $0.id == machine }) else { return }
+    guard let index = saved.all.firstIndex(where: { $0.id == machine }) else {
+      throw LinkError.notPaired
+    }
     try change {
       if wake == nil, let old = $0.all[index].wake { $0.retire(old) }
       $0.all[index].wake = wake
