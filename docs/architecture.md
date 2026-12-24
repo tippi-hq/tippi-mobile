@@ -130,8 +130,8 @@ page says what it wants, never which keys or device IDs to use.
 
 **The page's address** is `tippi-app://app/` on an iPhone. WebKit counts it as secure, so the clipboard,
 `crypto.subtle` and WebRTC work there. Cookies don't, and nor does the camera, which is native anyway. On
-Android it is a made-up `https` address that never leaves the phone. What the page stores is kept apart for
-each machine.
+Android it is a made-up `https` address, random for each machine: a page can let the network hear of its
+address, so it says nothing about the machine. What the page stores is kept apart for each machine.
 
 **The bridge** is `window.tippiPhone`, with `postMessage(text)` and `onmessage`, on both platforms. The page
 sends JSON: `request` and `cancel` as over the link, but with the whole content in one `body`, as base64 that

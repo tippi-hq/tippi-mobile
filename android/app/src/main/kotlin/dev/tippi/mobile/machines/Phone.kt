@@ -64,6 +64,7 @@ class Phone(
         var link: DeviceLink? = null
     }
 
+    private val requests = Requests(scope)
     private var attempt: Attempt? = null
     private var retrying: Job? = null
 
@@ -113,6 +114,7 @@ class Phone(
     /** Ends a pairing. The machine is told now, or else the next time the phone connects. */
     fun unpair(machine: Machine) {
         machines.leave(machine.id)
+        requests.lose(machine.id)
         settle()
     }
 
@@ -124,6 +126,30 @@ class Phone(
                 code.relay
             }
             is TypedCode -> current ?: TIPPI_RELAY ?: throw LinkException(LinkError.Refused)
+        }
+    }
+
+    // Requests
+
+    /** Asks a paired machine for something. Returns an ID to cancel it with. */
+    fun ask(request: Request, machine: DeviceID, onAnswer: (Answer) -> Unit): String =
+        requests.ask(request, machine, ::link, onAnswer)
+
+    /** Gives up on a request, and tells the machine to stop working on it. */
+    fun cancel(id: String) {
+        requests.cancel(id)?.let { stop(id, it) }
+    }
+
+    private suspend fun link() = connection(machines.relay ?: throw LinkException(LinkError.Closed))
+
+    private fun stop(id: String, machine: DeviceID) {
+        val link = attempt?.link ?: return
+        scope.launch {
+            try {
+                link.send(Message.Cancel(id).encoded(), machine)
+            } catch (_: LinkException) {
+                // The machine finds out by itself that nobody is listening.
+            }
         }
     }
 
@@ -193,7 +219,10 @@ class Phone(
         override fun onMessage(from: DeviceID, message: ByteArray, done: () -> Unit) =
             receive(message, from, done)
 
-        override fun onUnpaired(peer: DeviceID) = disconnectIfUnneeded()
+        override fun onUnpaired(peer: DeviceID) {
+            requests.lose(peer)
+            disconnectIfUnneeded()
+        }
 
         override fun onClosed() = ended(attempt)
     }
@@ -203,6 +232,8 @@ class Phone(
         val old = attempt
         // Cleared first, so that closing it doesn't count as something to recover from.
         attempt = null
+        // Without one, those who ask are the ones waiting for the next.
+        if (old != null) requests.lose()
         old?.link?.close()
         // Without a link it is still signing in. The relay would end this phone's newer connection for it.
         old?.socket?.close()
@@ -215,6 +246,7 @@ class Phone(
     private fun ended(old: Attempt) {
         if (attempt !== old) return
         attempt = null
+        requests.lose()
         val hasLasted = now() - old.startedAt > LONGEST_PAUSE
         pause = if (hasLasted) SHORTEST_PAUSE else (pause * 2).coerceAtMost(LONGEST_PAUSE)
         connect(after = pause)
@@ -263,16 +295,22 @@ class Phone(
     }
 
     private fun receive(message: ByteArray, from: DeviceID, done: () -> Unit) {
-        when (val known = Message.parse(message)) {
-            is Message.Name -> try {
+        val known = Message.parse(message)
+        if (known is Message.Name) {
+            try {
                 machines.rename(from, known.name)
             } catch (_: LinkException) {
                 // Not saying it arrived makes the machine send it again.
                 return
             }
-            null -> Unit
         }
         done()
+        if (known == null || requests.receive(known, from)) return
+        when (known) {
+            is Message.Response -> stop(known.id, from)
+            is Message.Next -> stop(known.id, from)
+            is Message.Name, is Message.Request, is Message.Cancel -> Unit
+        }
     }
 
     private companion object {
