@@ -46,6 +46,7 @@
     <string name="notices_urgent">Needs you</string>
     <string name="notices_news">News</string>
     <string name="notices_unnamed">There\'s news from one of your machines.</string>
+    <string name="files_unreadable">Couldn\'t read %1$s. Nothing of it was sent.</string>
     <string name="restart_phone">Restart your phone, then try again.</string>
     <string name="ok">OK</string>
     <string name="keys_unreadable">tippi can\'t read its keys</string>

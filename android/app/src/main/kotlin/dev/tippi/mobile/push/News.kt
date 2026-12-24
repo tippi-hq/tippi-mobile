@@ -5,6 +5,7 @@ import android.util.JsonToken
 import dev.tippi.mobile.link.DeviceID
 import dev.tippi.mobile.link.LinkException
 import dev.tippi.mobile.link.fields
+import dev.tippi.mobile.link.list
 import dev.tippi.mobile.link.readJson
 import dev.tippi.mobile.link.text
 import dev.tippi.mobile.machines.Machine
@@ -37,12 +38,6 @@ class News(val notices: List<Notice>, val withdrawn: List<String>) {
                 }
             }
             News(requireNotNull(notices).takeLast(MOST), requireNotNull(withdrawn).takeLast(MOST))
-        }
-
-        private fun <T> JsonReader.list(read: JsonReader.() -> T): List<T> = buildList {
-            beginArray()
-            while (peek() != JsonToken.END_ARRAY) add(read())
-            endArray()
         }
 
         private fun JsonReader.notice(): Notice {

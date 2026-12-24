@@ -23,6 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.core.content.edit
 import androidx.lifecycle.compose.LifecycleStartEffect
+import dev.tippi.mobile.files.FileScreen
+import dev.tippi.mobile.files.PickedFiles
+import dev.tippi.mobile.files.SharedInbox
 import dev.tippi.mobile.machines.MachinesView
 import dev.tippi.mobile.machines.Phone
 import dev.tippi.mobile.pairing.PairingQuestion
@@ -42,8 +45,9 @@ private enum class Sheet { Machines, Pairing }
  */
 @Composable
 fun RootView(
-    phone: Phone, notices: Notices, wantsMachines: Boolean, oldestWebView: Int = MachinePage.OLDEST_WEB_VIEW,
-    onMachinesShown: () -> Unit,
+    phone: Phone, notices: Notices, screen: FileScreen, picked: PickedFiles, inbox: SharedInbox,
+    wantsMachines: Boolean,
+    oldestWebView: Int = MachinePage.OLDEST_WEB_VIEW, onMachinesShown: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -104,7 +108,7 @@ fun RootView(
         page = null
         notices.visible = null
         if (!hasAppeared || current == null) return@LaunchedEffect
-        val new = MachinePage(current.id, phone, notices, storage, context, oldestWebView)
+        val new = MachinePage(current.id, phone, notices, storage, context, screen, picked, inbox, oldestWebView)
         new.onMachines = { sheet = Sheet.Machines }
         new.onChat = { chat -> notices.visible = chat?.let { Notices.VisibleChat(current.id, it) } }
         page = new

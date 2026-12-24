@@ -22,6 +22,10 @@ import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import dev.tippi.mobile.files.FileScreen
+import dev.tippi.mobile.files.PageFiles
+import dev.tippi.mobile.files.PickedFiles
+import dev.tippi.mobile.files.SharedInbox
 import dev.tippi.mobile.link.DeviceID
 import dev.tippi.mobile.link.LinkException
 import dev.tippi.mobile.machines.Answer
@@ -32,6 +36,7 @@ import dev.tippi.mobile.push.Notices
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,7 +44,7 @@ import kotlinx.coroutines.withContext
 /** One machine's web UI, running in a web view. It reaches that machine and no other. */
 class MachinePage(
     val machine: DeviceID, private val phone: Phone, private val notices: Notices, storage: WebStorage,
-    private val context: Context,
+    private val context: Context, screen: FileScreen, picked: PickedFiles, private val inbox: SharedInbox,
     private val oldestWebView: Int = OLDEST_WEB_VIEW,
 ) {
     enum class State {
@@ -84,10 +89,17 @@ class MachinePage(
     private val host = storage.host(machine)
     val address = "https://$host/"
     private val scope = MainScope()
+
+    /** The files on their way to the phone's own apps. */
+    private val errands = MainScope()
     private val saved = SavedUI(storage.folder(machine)) { path ->
         withContext(Dispatchers.Main) { phone.download(path, machine) }
     }
-    private val loads = PageLoads(scope, machine, phone, saved)
+    private val loads = PageLoads(scope, machine, phone, saved, picked)
+    private val files = PageFiles(context, machine, phone, screen, picked, inbox)
+
+    /** Says something to the page as it is now, once that has said something. */
+    private var tell: (String) -> Unit = {}
     private var isLoading = false
     private var isUpdating = false
 
@@ -96,6 +108,7 @@ class MachinePage(
 
     /** Opens the page, from the saved copy if there is one. Then looks for a newer version. */
     suspend fun open() {
+        inbox.onChange = { tell(SHARED) }
         // The feature can only be looked for if there is a web view.
         if (webViewVersion < maxOf(oldestWebView, 1) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
@@ -164,6 +177,7 @@ class MachinePage(
     private fun forgetRequests() {
         for (id in requests.values) phone.cancel(id)
         requests.clear()
+        errands.coroutineContext.cancelChildren()
     }
 
     // The page is a program, and has passed the checks in SavedUI. `open` has looked for the feature.
@@ -197,6 +211,7 @@ class MachinePage(
     // The bridge
 
     private fun receive(text: String, reply: (String) -> Unit) {
+        tell = reply
         when (val message = PageMessage.parse(text)) {
             is PageMessage.Request -> {
                 if (message.id in requests) return
@@ -209,6 +224,12 @@ class MachinePage(
             is PageMessage.Cancel -> requests.remove(message.id)?.let(phone::cancel)
             PageMessage.Machines -> onMachines()
             is PageMessage.Notifications -> scope.launch { answer(message, reply) }
+            is PageMessage.Pick ->
+                scope.launch { reply(files.pick(message.from, message.original).toPage(message)) }
+            is PageMessage.Shared -> reply(files.shared().toPage(message))
+            is PageMessage.Taken -> files.drop(message.shares)
+            is PageMessage.File ->
+                errands.launch { reply(files.hand(message.path, message.name, message.ask).toPage(message)) }
             null -> Unit
         }
     }
@@ -246,6 +267,8 @@ class MachinePage(
                 }
                 request.method != "GET" -> PageLoads.nothing(404)
                 isFromMachine -> loads.fromMachine(request)
+                url.encodedPath.orEmpty().startsWith(PickedFiles.PATH) ->
+                    loads.picked(url.encodedPath.orEmpty()) ?: PageLoads.nothing(404)
                 else -> loads.file(url.path.orEmpty()) {
                     // Nothing in the app leads away from a page that is empty, or that lacks a part.
                     if (request.isForMainFrame || isLoading) state = State.Unreachable
@@ -297,6 +320,9 @@ class MachinePage(
 
     companion object {
         private const val BRIDGE = "tippiPhone"
+
+        /** Says that there is something to ask for. */
+        private const val SHARED = """{"type":"shared"}"""
         private const val FIRST_WITH_EDGES = 144
 
         /** What tippi's web UI needs. Google Play keeps it newer than this on every phone that has it. */
