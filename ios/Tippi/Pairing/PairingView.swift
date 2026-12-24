@@ -86,6 +86,7 @@ struct PairingView: View {
       .keyboardType(.asciiCapable)
       .submitLabel(.go)
       .onSubmit(submit)
+      .onChange(of: typed) { typed = TypedCode.whileTyping($1, after: $0) }
       .padding(.horizontal, 14)
       .frame(minHeight: fieldHeight)
       .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.fieldLine) }
@@ -96,8 +97,9 @@ struct PairingView: View {
 
   private var problem: String? {
     if let notACode { return notACode }
-    if case .failed(let error) = phone.pairing { return error.explanation }
-    return nil
+    guard case .failed(let error) = phone.pairing else { return nil }
+    let scanInstead = " If you use your own relay, scan the QR code instead."
+    return error.explanation + (phone.mayNeedToScan ? scanInstead : "")
   }
 
   private func submit() {
@@ -110,7 +112,7 @@ struct PairingView: View {
       typed = ""
       phone.ask(code)
     case nil:
-      notACode = "That isn't a pairing code. It has 10 letters and numbers, like K7QM4X-10TP."
+      notACode = "That isn't a pairing code. It has 10 letters, like KQOMX-WITPB."
     }
   }
 
