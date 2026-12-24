@@ -76,7 +76,8 @@ final class FakeMachine {
       return responder?.reply
     case .finish:
       guard let (established, welcome) = try? responder?.complete(envelope) else { return nil }
-      (session, pairSecret) = (established.session, established.pairSecret)
+      session = established.session
+      if responder?.context.purpose == .pairing { pairSecret = established.pairSecret }
       return welcome
     case .record:
       guard let record = session?.open(envelope).flatMap(Record.init), record.type == .message

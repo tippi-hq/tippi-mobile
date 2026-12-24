@@ -4,7 +4,7 @@ import Observation
 /// This phone among its machines: pairs with them, and stays connected while the app is open.
 @MainActor
 @Observable
-final class Phone {
+final class Phone: Asking {
   enum Pairing: Equatable {
     case idle
     /// The code came from outside the app or from the camera, so the user is asked first.
@@ -129,7 +129,7 @@ final class Phone {
 
   // MARK: Requests
 
-  /// Asks a paired machine for something. Returns an ID to cancel it with.
+  /// Asks a paired machine for something.
   func ask(_ request: Request, of machine: DeviceID, onAnswer: @escaping Requests.OnAnswer)
     -> String
   {

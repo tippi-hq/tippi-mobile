@@ -28,6 +28,7 @@ import Testing
   @Test func theOthersAreReadToo() throws {
     #expect(PageMessage(#"{"type":"machines"}"#) == .machines)
     #expect(PageMessage(#"{"type":"cancel","id":"a"}"#) == .cancel(id: "a"))
+    #expect(PageMessage(#"{"type":"notifications","ask":"request"}"#) == .notifications(.request))
   }
 
   @Test(arguments: [
@@ -52,6 +53,9 @@ import Testing
     #expect(try message(fields) == nil)
   }
 
-  @Test(arguments: ["", "null", "[]", #"{"type":"cancel"}"#, #"{"type":"request"}"#])
+  @Test(arguments: [
+    "", "null", "[]", #"{"type":"cancel"}"#, #"{"type":"request"}"#,
+    #"{"type":"notifications"}"#, #"{"type":"notifications","ask":"all"}"#,
+  ])
   func whatIsNoMessageIsIgnored(text: String) { #expect(PageMessage(text) == nil) }
 }

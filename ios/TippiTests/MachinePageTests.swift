@@ -236,6 +236,27 @@ import WebKit
     await bench.until { opened == 1 }
   }
 
+  @Test func aNotificationOpensItsChat() async throws {
+    var chats: [String?] = []
+    page.onChat = { chats.append($0) }
+    let id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    page.show(try #require(ChatPlace(sessionId: id, focusId: id)))
+    await bench.until { page.view.url?.absoluteString == "tippi-app://app/chat/\(id)?focus=\(id)" }
+    #expect(chats.last == id)
+    while try await js("location.pathname") as? String != "/chat/\(id)" {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    try await js("history.pushState(null, '', '/chats')")
+    await bench.until { chats.last == .some(nil) }
+  }
+
+  @Test func thePageHearsWhetherNotificationsAreAllowed() async throws {
+    try await js("ask({ type: 'notifications', ask: 'permission' })")
+    let answer = try await heard(1).first as? [String: String]
+    #expect(answer?["type"] == "notifications" && answer?["ask"] == "permission")
+    #expect(Notices.Permission(rawValue: answer?["permission"] ?? "") != nil)
+  }
+
   @Test func whatIsLeftOfAnUnpairedMachineIsDeleted() async throws {
     let storage = WebStorage(in: folder)
     let other = storage.folder(for: FakeRelay.stranger)
