@@ -56,16 +56,28 @@ final class PageFiles {
     return ready
   }
 
-  /// What other apps have shared, once.
-  func shared() -> (files: [PhoneFile], text: String) {
-    let all = inbox.take()
+  /// What other apps have shared.
+  func shared() -> SharedInbox.Contents {
+    let all = inbox.contents()
     if !all.unreadable.isEmpty { screen.say(unreadable: all.unreadable) }
-    return (all.files, all.text)
+    return all
+  }
+
+  /// The page has put these shares in a chat, or the user doesn't want them.
+  func drop(_ shares: [String]) { inbox.drop(shares) }
+
+  /// Whether it stays inside a project however the engine reads it. That takes `%2e` for a dot, a backslash for a
+  /// slash, and leaves out control characters.
+  private static func isInProject(_ path: String) -> Bool {
+    let isPlain = path.utf8.allSatisfy { (0x21...0x7e).contains($0) && $0 != UInt8(ascii: "\\") }
+    let parts = path.prefix { $0 != "?" && $0 != "#" }.split(separator: "/")
+    return path.hasPrefix("/v1/projects/") && path.utf8.count <= PageMessage.longestPath && isPlain
+      && !parts.contains { [".", ".."].contains($0.removingPercentEncoding ?? ".") }
   }
 
   /// Opens or saves a file of the machine's.
   func hand(_ path: String, named name: String, to ask: PageMessage.AboutFile) async -> FileAnswer.Status {
-    guard path.hasPrefix("/v1/projects/"), let phone,
+    guard Self.isInProject(path), let phone,
       let place = try? LocalFile.place(for: name, in: files.folder)
     else { return .failed }
     // The system has made its own copy by then.
@@ -77,6 +89,8 @@ final class PageFiles {
     } catch {
       return .failed
     }
+    // The page that asked is gone.
+    if Task.isCancelled { return .failed }
     switch ask {
     case .open: return await screen.open(place) ? .done : .failed
     case .save: return await screen.save(place) ? .done : .cancelled

@@ -63,11 +63,20 @@ final class SystemFileScreen: NSObject, FileScreen {
     camera.sourceType = .camera
     camera.delegate = self
     guard case .photo(let photo) = await show(camera) else { return ([], []) }
-    let name = "Photo \(Date.now.formatted(.iso8601.timeSeparator(.omitted).timeZone(separator: .omitted))).jpg"
+    let name = Self.photoName(at: .now)
     guard let content = photo.jpegData(compressionQuality: 0.9),
       let place = try? LocalFile.place(for: name, in: folder), (try? content.write(to: place)) != nil
     else { return ([], [name]) }
     return ([LocalFile(url: place, name: name, type: .jpeg)], [])
+  }
+
+  static func photoName(at date: Date, in zone: TimeZone = .current) -> String {
+    let format = Date.VerbatimFormatStyle(
+      format: """
+        \(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \
+        \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)
+        """, timeZone: zone, calendar: Calendar(identifier: .gregorian))
+    return "Photo \(date.formatted(format)).jpg"
   }
 
   private func pickFiles(to folder: URL) async -> (files: [LocalFile], unreadable: [String]) {
@@ -137,23 +146,29 @@ final class SystemFileScreen: NSObject, FileScreen {
 
   /// Shows it until the user is done with it. Returns false if it couldn't be shown.
   private func isShown(_ controller: UIViewController) async -> Bool {
-    // Something else may have closed the last one, and the system says nothing of that.
     if hasAppeared, shown?.presentingViewController == nil { end() }
     guard waiting == nil, let top else { return false }
     hasAppeared = false
     top.present(controller, animated: true) { self.hasAppeared = true }
-    // The system doesn't say either if it can't show something, such as when the app is leaving the screen.
-    let giveUp = Task {
-      // The first preview after a start can take several seconds.
-      try await Task.sleep(for: .seconds(10))
-      if shown === controller, !hasAppeared, controller.presentingViewController == nil { end() }
-    }
-    defer { giveUp.cancel() }
+    let watch = Task { try await endWhenGone(controller) }
+    defer { watch.cancel() }
     // A swipe closes it too.
     if !(controller is QLPreviewController) { controller.presentationController?.delegate = self }
     shown = controller
     await withCheckedContinuation { waiting = $0 }
     return hasAppeared
+  }
+
+  /// The system doesn't say when something else closed it, such as a tapped notification, or when it couldn't be
+  /// shown at all because the app was leaving the screen.
+  private func endWhenGone(_ controller: UIViewController) async throws {
+    var secondsGone = 0
+    // The first preview after a start can take several seconds, and what the user picked arrives just after closing.
+    while secondsGone < (hasAppeared ? 2 : 10) {
+      try await Task.sleep(for: .seconds(1))
+      secondsGone = controller.presentingViewController == nil ? secondsGone + 1 : 0
+    }
+    if shown === controller { end() }
   }
 
   private func end(_ outcome: Outcome = .nothing) {

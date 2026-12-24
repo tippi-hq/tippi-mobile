@@ -34,12 +34,13 @@ struct LocalFile: Sendable {
 
   /// A name can come from anywhere, and must not lead out of its folder or hide the file.
   static func safe(_ name: String) -> String {
-    var safe = String(
-      name.map { $0 == "/" || $0 == ":" || $0.unicodeScalars.contains(where: Self.isControl) ? "_" : $0 })
-    while safe.hasPrefix(".") { safe.removeFirst() }
+    // Not by character: a slash with an accent on it is another character, but still a slash.
+    var safe = String.UnicodeScalarView(
+      name.unicodeScalars.map { $0 == "/" || $0 == ":" || Self.isControl($0) ? "_" : $0 })
     // iOS allows 255 bytes. The end says what kind of file it is.
-    while safe.utf8.count > 200 { safe.removeFirst() }
-    return safe.isEmpty ? "file" : safe
+    while String(safe).utf8.count > 200 { safe.removeFirst() }
+    while safe.first == "." { safe.removeFirst() }
+    return safe.isEmpty ? "file" : String(safe)
   }
 
   private static func isControl(_ scalar: Unicode.Scalar) -> Bool {

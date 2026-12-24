@@ -14,24 +14,23 @@ extension NSItemProvider {
     }
     let isText = canLoadObject(ofClass: NSURL.self) || canLoadObject(ofClass: NSString.self)
     guard types.contains(.fileURL) || !isText else { return nil }
-    return types.first { $0.conforms(to: .data) && !$0.conforms(to: .url) }
+    // iOS makes up a type for a file of a kind it doesn't know. A folder has one of its own.
+    return types.first { !$0.conforms(to: .url) && ($0.conforms(to: .data) || $0.isDynamic) }
   }
 
   /// Copies the file to a new folder in `folder`.
   @MainActor
   func file(of type: UTType, copiedTo folder: URL) async throws -> LocalFile {
-    var suggested = suggestedName
-    if suggested == nil, hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-      suggested = await address()?.lastPathComponent
-    }
-    let known = suggested
+    let suggested = suggestedName
+    let hasAddress = suggested == nil && hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+    let original = hasAddress ? await address()?.lastPathComponent : nil
     return try await withCheckedThrowingContinuation { continuation in
       _ = loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
         // The original is gone as soon as this returns.
         continuation.resume(
           with: Result {
             guard let url else { throw error ?? CocoaError(.fileReadUnknown) }
-            let name = known.map { Self.name($0, like: url, of: type) }
+            let name = original ?? suggested.map { Self.name($0, like: url, of: type) }
             return try LocalFile(copying: url, named: name, type: type, to: folder)
           })
       }

@@ -290,17 +290,26 @@ import WebKit
     #expect(try await js("window.stolen ?? 'safe'") as? String == "safe")
   }
 
-  @Test func thePageHearsOfWhatIsSharedAndTakesItOnce() async throws {
+  @Test func thePageHearsOfWhatIsSharedUntilItIsTaken() async throws {
     let shares = SharedFolder(at: folder.appending(path: "shares"))
     try shares.add(try shares.makeDraft(), text: "https://example.com", files: [])
     await inbox.look()
-    let news = try await heard(1).first as? [String: Any]
+    let news = try await heard(2).first as? [String: Any]
     #expect(news?["type"] as? String == "shared" && news?["id"] == nil)
     try await js("ask({ type: 'shared', id: 'a' })")
+    let answer = try #require(try await heard(3).last as? [String: Any])
+    #expect(answer["text"] as? String == "https://example.com" && answer["waiting"] as? Bool == false)
+    let taken = try #require((answer["shares"] as? [String])?.first)
+    try await js("ask({ type: 'taken', shares: ['\(taken)'] })")
     try await js("ask({ type: 'shared', id: 'b' })")
-    let answers = try await heard(3).dropFirst().compactMap { $0 as? [String: Any] }
-    #expect(answers.map { $0["id"] as? String } == ["a", "b"])
-    #expect(answers.map { $0["text"] as? String } == ["https://example.com", ""])
+    let next = try await heard(4).last as? [String: Any]
+    #expect(next?["id"] as? String == "b" && next?["shares"] as? [String] == [])
+  }
+
+  @Test func thePageHearsWhatCameOfAFile() async throws {
+    try await js("ask({ type: 'file', id: 'a', ask: 'save', path: '/v1/sessions/x', name: 'a.txt' })")
+    let answer = try await heard(1).first as? [String: Any]
+    #expect(answer?["type"] as? String == "file" && answer?["status"] as? String == "failed")
   }
 
   @Test func whatIsLeftOfAnUnpairedMachineIsDeleted() async throws {

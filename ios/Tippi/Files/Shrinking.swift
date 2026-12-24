@@ -1,17 +1,19 @@
 import AVFoundation
 import ImageIO
+import UIKit
 import UniformTypeIdentifiers
 
 /// Makes photos and videos small enough for a phone's connection. That also leaves out where they were taken.
 extension LocalFile {
   private static let mostPixels = 2000
+  /// Others lose something as a photo: a GIF its movement, a drawing its layers.
+  private static let photos: [UTType] = [.jpeg, .png, .heic, .heif, .webP, .bmp, .rawImage]
 
   /// A smaller copy in `folder`, or the file itself if it is neither a photo nor a video.
   func shrunk(in folder: URL) async throws -> LocalFile {
-    // Neither says where it was made, and a photo of them would neither move nor scale.
-    if type.conforms(to: .gif) || type.conforms(to: .svg) { return self }
-    let isPhoto = type.conforms(to: .image)
-    guard isPhoto || type.conforms(to: .movie) else { return self }
+    let isPhoto = Self.photos.contains { type.conforms(to: $0) }
+    // The name alone says little: `.ts` is a kind of video, and also TypeScript.
+    guard isPhoto ? isReadablePhoto : await isReadableVideo else { return self }
     let small = try place(as: isPhoto ? .jpeg : .mpeg4Movie, in: folder)
     do {
       if isPhoto { try shrinkPhoto(to: small.url) } else { try await shrinkVideo(to: small.url) }
@@ -19,6 +21,20 @@ extension LocalFile {
     } catch {
       small.delete()
       throw error
+    }
+  }
+
+  private var isReadablePhoto: Bool {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+    return CGImageSourceCreateImageAtIndex(source, CGImageSourceGetPrimaryImageIndex(source), nil) != nil
+  }
+
+  private var isReadableVideo: Bool {
+    get async {
+      guard type.conforms(to: .movie) else { return false }
+      let video = AVURLAsset(url: url)
+      guard let tracks = try? await video.loadTracks(withMediaType: .video), !tracks.isEmpty else { return false }
+      return (try? await video.load(.isExportable)) ?? false
     }
   }
 
@@ -53,6 +69,26 @@ extension LocalFile {
   }
 
   private func shrinkVideo(to place: URL) async throws {
+    try await Self.againWhenInterrupted {
+      try? FileManager.default.removeItem(at: place)
+      try await exportVideo(to: place)
+    }
+  }
+
+  /// iOS stops this work when the app leaves the screen.
+  static func againWhenInterrupted(_ work: () async throws -> Void) async throws {
+    while true {
+      do {
+        return try await work()
+      } catch let error as AVError where error.code == .operationInterrupted {
+        repeat { try await Task.sleep(for: .milliseconds(500)) } while await !isOnScreen
+      }
+    }
+  }
+
+  @MainActor private static var isOnScreen: Bool { UIApplication.shared.applicationState == .active }
+
+  private func exportVideo(to place: URL) async throws {
     // It never makes a video larger than it was.
     guard
       let export = AVAssetExportSession(

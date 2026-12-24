@@ -1,17 +1,33 @@
 import Foundation
 
-/// What other apps have shared with tippi, on its way to the page.
+/// What other apps have shared with tippi. It stays until the page has put it in a chat.
 @MainActor
 final class SharedInbox {
   static let shared = SharedInbox(SharedFolder(), files: .shared)
 
+  /// All that there is. Files that couldn't be read are only named, and only once.
+  struct Contents {
+    var shares: [String] = []
+    var files: [PhoneFile] = []
+    var text = ""
+    var unreadable: [String] = []
+    /// Something is still being made smaller.
+    var isWaiting = false
+  }
+
+  private struct Ready {
+    let share: SharedFolder.Share
+    var files: [LocalFile]
+    var unreadable: [String]
+  }
+
   private let folder: SharedFolder?
   private let files: PickedFiles
   private var seen: Set<URL> = []
-  /// Shrunk, and ready for the page.
-  private var ready: [(share: SharedFolder.Share, files: [LocalFile], unreadable: [String])] = []
+  private var ready: [Ready] = []
+  private var preparing = 0
   /// Called when there is something new for the page to ask for.
-  var onArrival: () -> Void = {}
+  var onChange: () -> Void = {}
 
   init(_ folder: SharedFolder?, files: PickedFiles) {
     self.folder = folder
@@ -20,35 +36,41 @@ final class SharedInbox {
 
   /// Looks for what was shared while the app wasn't on screen.
   func look() async {
-    for share in folder?.all() ?? [] where seen.insert(share.folder).inserted {
-      var smaller: [LocalFile] = []
-      var unreadable: [String] = []
+    let new = (folder?.all() ?? []).filter { seen.insert($0.folder).inserted }
+    guard !new.isEmpty else { return }
+    preparing += new.count
+    onChange()
+    for share in new {
+      var next = Ready(share: share, files: [], unreadable: [])
       for file in share.files {
-        do { smaller.append(try await prepare(file)) } catch { unreadable.append(file.name) }
+        do { next.files.append(try await file.shrunk(in: files.folder)) } catch {
+          next.unreadable.append(file.name)
+        }
       }
-      ready.append((share, smaller, unreadable))
-      onArrival()
+      ready.append(next)
+      preparing -= 1
+      onChange()
     }
   }
 
-  /// The share itself stays where it is until the page takes it, in case the app is closed before that.
-  private func prepare(_ file: LocalFile) async throws -> LocalFile {
-    let smaller = try await file.shrunk(in: files.folder)
-    guard smaller.url == file.url else { return smaller }
-    let place = try LocalFile.place(for: file.name, in: files.folder)
-    try FileManager.default.copyItem(at: file.url, to: place)
-    return LocalFile(url: place, name: file.name, type: file.type)
+  func contents() -> Contents {
+    defer { for index in ready.indices { ready[index].unreadable = [] } }
+    return Contents(
+      shares: ready.map(\.share.id),
+      files: ready.flatMap(\.files).map { files.add($0, isKept: true) },
+      text: ready.map(\.share.text).filter { !$0.isEmpty }.joined(separator: "\n\n"),
+      unreadable: ready.flatMap(\.unreadable), isWaiting: preparing > 0)
   }
 
-  /// Hands over everything there is, once. Files that couldn't be read are only named.
-  func take() -> (files: [PhoneFile], text: String, unreadable: [String]) {
-    let taken = ready
-    ready = []
-    for share in taken { folder?.delete(share.share) }
-    return (
-      taken.flatMap(\.files).map(files.add),
-      taken.map(\.share.text).filter { !$0.isEmpty }.joined(separator: "\n\n"),
-      taken.flatMap(\.unreadable)
-    )
+  /// Deletes these. The page has put them in a chat, or the user doesn't want them.
+  func drop(_ shares: [String]) {
+    let dropped = ready.filter { shares.contains($0.share.id) }
+    guard !dropped.isEmpty else { return }
+    ready.removeAll { shares.contains($0.share.id) }
+    for each in dropped {
+      for file in each.files { file.delete() }
+      folder?.delete(each.share)
+    }
+    if !ready.isEmpty { onChange() }
   }
 }

@@ -8,6 +8,8 @@ struct SharedFolder: Sendable {
     let folder: URL
     let text: String
     let files: [LocalFile]
+
+    var id: String { folder.lastPathComponent }
   }
 
   private struct Contents: Codable {
@@ -34,14 +36,18 @@ struct SharedFolder: Sendable {
     let group = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: "group.dev.tippi.mobile")
     guard let group else { return nil }
-    // Never in a backup.
-    self.init(at: group.appending(path: "Library/Caches/shares"))
+    // Not with the caches, which iOS may empty when the phone is full.
+    self.init(at: group.appending(path: "Library/Application Support/shares"))
   }
 
   /// A folder to put files in, until `add` completes it.
   func makeDraft() throws -> URL {
     let folder = url.appending(path: Self.draft + UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    var notInBackups = URLResourceValues()
+    notInBackups.isExcludedFromBackup = true
+    var all = url
+    try all.setResourceValues(notInBackups)
     return folder
   }
 
@@ -88,9 +94,10 @@ struct SharedFolder: Sendable {
 }
 
 extension SharedFolder {
-  /// Keeps all of this for the app, or none of it. Returns false if some of it can't be kept.
+  /// Keeps all of this for the app, or none of it. `words` are what the other app says about it. Returns false
+  /// if some of it can't be kept, or if the task was cancelled.
   @MainActor
-  func keep(_ items: [NSItemProvider]) async -> Bool {
+  func keep(_ items: [NSItemProvider], words: [String] = []) async -> Bool {
     guard let draft = try? makeDraft() else { return false }
     var files: [LocalFile] = []
     var texts: [String] = []
@@ -100,12 +107,15 @@ extension SharedFolder {
           files.append(try await item.file(of: type, copiedTo: draft))
         } else if let text = await item.text() {
           texts.append(text)
-        } else if item.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-          // A folder.
-          throw CocoaError(.fileReadUnknown)
+        } else {
+          // Such as a folder, or the address of something in another app.
+          throw CocoaError(.fileReadUnsupportedScheme)
         }
       }
+      // Many apps say the same twice.
+      texts = words.filter { !$0.isEmpty && !texts.contains($0) } + texts
       guard !files.isEmpty || !texts.isEmpty else { throw CocoaError(.fileReadUnsupportedScheme) }
+      try Task.checkCancellation()
       try add(draft, text: texts.joined(separator: "\n\n"), files: files)
       return true
     } catch {

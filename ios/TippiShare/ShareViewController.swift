@@ -5,11 +5,13 @@ import UIKit
 /// iOS gives an extension no way to open its app.
 final class ShareViewController: UIViewController {
   private let progress = ShareProgress()
+  private var keeping: Task<Void, Never>?
 
   override func viewDidLoad() {
     super.viewDidLoad()
     let content = UIHostingController(
       rootView: ShareView(progress: progress) { [weak self] in
+        self?.keeping?.cancel()
         self?.extensionContext?.completeRequest(returningItems: nil)
       })
     addChild(content)
@@ -17,14 +19,20 @@ final class ShareViewController: UIViewController {
     content.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     view.addSubview(content.view)
     content.didMove(toParent: self)
-    Task { progress.state = await keep() ? .kept : .failed }
+    keeping = Task { progress.state = await keep() ? .kept : .failed }
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    // Swiped away before it said that it was added.
+    keeping?.cancel()
   }
 
   private func keep() async -> Bool {
     let items = (extensionContext?.inputItems ?? []).compactMap { $0 as? NSExtensionItem }
     let shared = items.flatMap { $0.attachments ?? [] }
     guard let folder = SharedFolder() else { return false }
-    return await folder.keep(shared)
+    return await folder.keep(shared, words: items.compactMap { $0.attributedContentText?.string })
   }
 }
 
@@ -42,7 +50,9 @@ private struct ShareView: View {
   var body: some View {
     VStack(spacing: 16) {
       switch progress.state {
-      case .keeping: ProgressView("Adding to tippi…")
+      case .keeping:
+        ProgressView("Adding to tippi…")
+        Button("Cancel", action: onDone)
       case .kept:
         ContentUnavailableView {
           Label("Added to tippi", systemImage: "checkmark.circle")

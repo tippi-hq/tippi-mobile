@@ -34,11 +34,37 @@ import UniformTypeIdentifiers
     let kept = await shares.keep([try file("a.txt", "one"), text, link, try file("b.pdf", "two")])
     #expect(kept)
     await inbox.look()
-    let taken = inbox.take()
-    #expect(taken.files.map(\.name) == ["a.txt", "b.pdf"])
-    #expect(taken.files.map(\.type) == ["text/plain", "application/pdf"])
-    #expect(taken.files.compactMap(\.path).compactMap(picked.take) == [Data("one".utf8), Data("two".utf8)])
-    #expect(taken.text == "Look at this\n\nhttps://example.com/a")
+    let contents = inbox.contents()
+    #expect(contents.files.map(\.name) == ["a.txt", "b.pdf"])
+    #expect(contents.files.map(\.type) == ["text/plain", "application/pdf"])
+    #expect(contents.files.compactMap(\.path).compactMap(picked.take) == [Data("one".utf8), Data("two".utf8)])
+    #expect(contents.text == "Look at this\n\nhttps://example.com/a")
+    #expect(waiting == contents.shares)
+    inbox.drop(contents.shares)
+    #expect(waiting.isEmpty && inbox.contents().shares.isEmpty)
+  }
+
+  @Test func whatTheOtherAppSaysIsKeptOnce() async throws {
+    let text = NSItemProvider(object: "Look at this" as NSString)
+    #expect(await shares.keep([text, try file("a.txt", "one")], words: ["Look at this", "A title", ""]))
+    #expect(shares.all().map(\.text) == ["A title\n\nLook at this"])
+  }
+
+  /// `.ts` is a kind of video, and also TypeScript.
+  @Test(arguments: ["app.ts", "a.mkv", "a.psd", "a.jpg", "a.xyz", "Makefile"])
+  func whatIsNoPhotoOrVideoAfterAllStaysAsItIs(name: String) async throws {
+    #expect(await shares.keep([try file(name, "let a = 1")]))
+    await inbox.look()
+    let contents = inbox.contents()
+    #expect(contents.files.map(\.name) == [name] && contents.unreadable.isEmpty)
+    #expect(contents.files.first?.path.flatMap(picked.take) == Data("let a = 1".utf8))
+  }
+
+  @Test func aShareThatWasCancelledIsNotAdded() async throws {
+    let item = try file("a.txt", "one")
+    let keeping = Task { await shares.keep([item]) }
+    keeping.cancel()
+    #expect(await !keeping.value)
     #expect(waiting.isEmpty)
   }
 
@@ -69,35 +95,48 @@ import UniformTypeIdentifiers
   @Test func onlyWebAddressesAreLinks() async throws {
     let link = NSItemProvider(object: try #require(URL(string: "tippi://pair?v=1")) as NSURL)
     #expect(await !shares.keep([link]))
+    // Nothing is left out without a word.
+    #expect(await !shares.keep([NSItemProvider(object: "Look" as NSString), link]))
     #expect(waiting.isEmpty)
   }
 
   @Test func theUserMayShareMoreBeforeOpeningTheApp() async throws {
-    var arrivals = 0
-    inbox.onArrival = { arrivals += 1 }
+    var changes: [Bool] = []
+    inbox.onChange = { [inbox] in changes.append(inbox.contents().isWaiting) }
     for text in ["one", "two"] { #expect(await shares.keep([NSItemProvider(object: text as NSString)])) }
     await inbox.look()
     await inbox.look()
-    #expect(arrivals == 2)
-    #expect(inbox.take().text == "one\n\ntwo")
-    #expect(inbox.take().text.isEmpty)
+    #expect(changes == [true, true, false])
+    let contents = inbox.contents()
+    #expect(contents.text == "one\n\ntwo")
+    // The page hears that there is more.
+    inbox.drop([try #require(contents.shares.first)])
+    #expect(changes.count == 4)
+    #expect(inbox.contents().text == "two")
   }
 
-  @Test func aShareSurvivesUntilThePageHasTakenIt() async throws {
+  @Test func aShareIsThereUntilThePageHasPutItInAChat() async throws {
     #expect(await shares.keep([try file("a.txt", "one")]))
     await inbox.look()
+    // The page was loaded again before the user picked a chat, or it is the page of another machine.
+    for _ in 1...2 {
+      #expect(inbox.contents().files.first?.path.flatMap(picked.take) == Data("one".utf8))
+    }
     // The app was closed, and starts again.
-    let next = SharedInbox(shares, files: PickedFiles(in: picked.folder))
+    let files = PickedFiles(in: picked.folder)
+    let next = SharedInbox(shares, files: files)
     await next.look()
-    #expect(next.take().files.map(\.name) == ["a.txt"])
+    let contents = next.contents()
+    #expect(contents.files.first?.path.flatMap(files.take) == Data("one".utf8))
+    next.drop(contents.shares)
+    #expect(waiting.isEmpty)
   }
 
-  @Test func whatCannotBeReadIsNamed() async throws {
-    #expect(await shares.keep([try file("a.jpg", "not a photo"), try file("b.txt", "one")]))
+  @Test func whatIsTooLargeStaysUntilItIsDropped() async throws {
+    #expect(await shares.keep([try file("a.bin", String(repeating: "a", count: PickedFiles.largest + 1))]))
     await inbox.look()
-    let taken = inbox.take()
-    #expect(taken.unreadable == ["a.jpg"])
-    #expect(taken.files.map(\.name) == ["b.txt"])
+    for _ in 1...2 { #expect(inbox.contents().files.map(\.path) == [nil]) }
+    #expect(waiting.count == 1)
   }
 
   @Test func whatWasNeverFinishedIsLeftOutAndDeletedInTime() async throws {
@@ -106,6 +145,11 @@ import UniformTypeIdentifiers
     try FileManager.default.setAttributes(
       [.creationDate: Date.now.addingTimeInterval(-7200)], ofItemAtPath: draft.path)
     #expect(shares.all().isEmpty && waiting.isEmpty)
+  }
+
+  @Test func whatWaitsIsNotInABackup() async throws {
+    #expect(await shares.keep([NSItemProvider(object: "one" as NSString)]))
+    #expect(try shares.url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
   }
 
   /// Both sides need the App Group, or nothing that is shared would arrive.
