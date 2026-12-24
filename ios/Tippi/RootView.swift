@@ -50,6 +50,7 @@ struct RootView: View {
       guard phone.isOnScreen else { return }
       if hasAppeared, let page { Task { await page.refresh() } }
       hasAppeared = true
+      Task { await SharedInbox.shared.look() }
       Task { await notices.tidyUp() }
     }
     .onChange(of: iconMenu.wantsMachines, initial: true) {
@@ -97,6 +98,8 @@ struct RootView: View {
   }
 
   private func openPage() async {
+    // SwiftUI starts this again after something covered the whole screen, such as the camera.
+    if let page, page.machine == current?.id { return }
     page?.forgetRequests()
     page = nil
     notices.visible = nil
