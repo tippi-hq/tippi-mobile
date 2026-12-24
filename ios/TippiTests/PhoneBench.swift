@@ -11,7 +11,7 @@ final class PhoneBench {
   var answer: FakeRelay.Answer = { frame, relay in relay.reply("ok", to: frame) }
   /// Relays that let nobody in until they are told to.
   var silentHosts: Set<String> = []
-  private let keychain = Keychain(name: UUID().uuidString)
+  let keychain = Keychain(name: UUID().uuidString)
   private let installed = URL.temporaryDirectory.appending(path: UUID().uuidString)
 
   init() throws { machines = try Machines(keychain, installed: installed) }
