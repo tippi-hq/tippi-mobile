@@ -78,7 +78,7 @@ import Testing
 
   @Test func theFirstTypedCodeUsesTippisRelay() async throws {
     bench.refuse("find", as: "invite_invalid")
-    await phone.pair(with: try #require(PairingCode("ABCD-EFGH")))
+    await phone.pair(with: try #require(PairingCode("ABCDEF-GH00")))
     #expect(phone.pairing == .failed(.codeUnknown))
     #expect(bench.hosts == ["relay.tippi.dev"])
   }
@@ -86,7 +86,7 @@ import Testing
   @Test func aNewConnectionFollowsTooManyTries() async throws {
     try await bench.pair(mac)
     bench.refuse("find", as: "too_many_finds")
-    await phone.pair(with: try #require(PairingCode("ABCD-EFGJ")))
+    await phone.pair(with: try #require(PairingCode("ABCDEF-GH01")))
     #expect(phone.pairing == .failed(.tooManyFinds))
     await bench.until { bench.relays.count == 2 }
   }

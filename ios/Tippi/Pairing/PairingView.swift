@@ -110,7 +110,7 @@ struct PairingView: View {
       typed = ""
       phone.ask(code)
     case nil:
-      notACode = "That isn't a pairing code. It has 8 letters and numbers, like K7QM-4XTP."
+      notACode = "That isn't a pairing code. It has 10 letters and numbers, like K7QM4X-10TP."
     }
   }
 
