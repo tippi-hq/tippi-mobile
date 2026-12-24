@@ -69,12 +69,12 @@ private final class Secrets: PeerSecrets {
     }
     let first = FakeRelay(answer)
     let link = try await connect(first)
-    await #expect(throws: LinkError.codeWrong) { try await link.pair(with: try code("H0ST-1LE5")) }
+    await #expect(throws: LinkError.codeWrong) { try await link.pair(with: try code("H0ST1L-E500")) }
     #expect(first.count("unpair") == 1)
     // The same code again, even after a new connection.
     let second = FakeRelay(answer)
     let again = try await connect(second)
-    await #expect(throws: LinkError.codeUnknown) { try await again.pair(with: try code("host ile5")) }
+    await #expect(throws: LinkError.codeUnknown) { try await again.pair(with: try code("hosti1 e5oo")) }
     #expect(second.frames.isEmpty)
     #expect(secrets.all.isEmpty)
   }
@@ -90,7 +90,7 @@ private final class Secrets: PeerSecrets {
       }
     }
     let link = try await connect(relay) { closed += 1 }
-    await #expect(throws: LinkError.closed) { try await link.pair(with: try code("DR0P-PED1")) }
+    await #expect(throws: LinkError.closed) { try await link.pair(with: try code("DR0PPE-D123")) }
     #expect(closed == 1)
   }
 
@@ -127,10 +127,10 @@ private final class Secrets: PeerSecrets {
   @Test func onlyOnePairingRunsAtATime() async throws {
     let relay = FakeRelay { _, _ in }
     let link = try await connect(relay)
-    let firstCode = try code("0NE0-0NE0")
+    let firstCode = try code("0NE00N-E000")
     let first = Task { try await link.pair(with: firstCode) }
     while relay.frames.isEmpty { await Task.yield() }
-    await #expect(throws: LinkError.busy) { try await link.pair(with: try code("TW00-TW00")) }
+    await #expect(throws: LinkError.busy) { try await link.pair(with: try code("TW00TW-0000")) }
     link.close()
     await #expect(throws: LinkError.closed) { try await first.value }
   }

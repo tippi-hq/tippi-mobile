@@ -46,11 +46,12 @@ struct ScannedCode: Equatable, Sendable {
   }
 }
 
-/// A code short enough to type, such as K7QM-4XTP.
+/// A code short enough to type, such as K7QM4X-10TP.
 struct TypedCode: Equatable, Sendable {
   /// Digits and capital letters, without the ones that look like others: I, L, O and U.
   static let characters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-  static let length = 8
+  private static let nameLength = 6
+  private static let secretLength = 4
 
   /// How the relay finds the device showing the code.
   let name: String
@@ -60,10 +61,11 @@ struct TypedCode: Equatable, Sendable {
   init?(_ text: String) {
     let typed = Self.clean(text)
     // Swift counts some other characters as equal to ours, such as the sign for kelvin and K.
-    guard typed.count == Self.length, typed.allSatisfy({ $0.isASCII && Self.characters.contains($0) })
+    guard typed.count == Self.nameLength + Self.secretLength,
+      typed.allSatisfy({ $0.isASCII && Self.characters.contains($0) })
     else { return nil }
-    name = String(typed.prefix(4))
-    secret = String(typed.suffix(4))
+    name = String(typed.prefix(Self.nameLength))
+    secret = String(typed.suffix(Self.secretLength))
   }
 
   /// Takes out what doesn't matter and settles which character was meant.
@@ -78,7 +80,7 @@ struct TypedCode: Equatable, Sendable {
       typed.map { $0.isASCII ? Character($0.uppercased()) : $0 }.map { meant[$0] ?? $0 })
   }
 
-  /// The ID the relay knows this code by. It says nothing about the secret half.
+  /// The ID the relay knows this code by. It says nothing about the secret.
   var invite: String {
     Primitives.derive("tippi v2 code name", from: Bytes(name.utf8)).bytes.base64URL
   }

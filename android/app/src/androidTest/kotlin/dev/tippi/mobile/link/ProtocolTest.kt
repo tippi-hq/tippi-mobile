@@ -163,7 +163,7 @@ class TypedCodeTest {
         }
         for (text in vectors.texts("notCodes")) assertNull(text, PairingCode.parse(text))
         // The sign for kelvin looks like a K, and some ways to change case make it one.
-        assertNull(TypedCode.parse("\u212A7QM-4XTP"))
+        assertNull(TypedCode.parse("\u212A7QM4X-10TP"))
     }
 
     @Test

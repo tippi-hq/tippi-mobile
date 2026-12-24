@@ -13,7 +13,7 @@ enum class LinkError(val code: String? = null) {
     TooLarge,
     SignInFailed,
 
-    /** The typed code led to a device, but its secret half was wrong. The code is used up. */
+    /** The typed code led to a device, but its secret was wrong. The code is used up. */
     CodeWrong,
     DifferentRelay,
 
