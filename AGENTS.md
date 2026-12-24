@@ -26,8 +26,19 @@ android/   the Android app, in Kotlin
 docs/      the binding docs above
 ```
 
-- `ios/` and `android/` appear with their first code. Add their build and test commands here then.
 - No `utils/`, `helpers/` or `common/` folders. Code lives next to the feature that uses it.
+
+## Build and test
+
+Run these from the top of the repo. CI runs the same ones.
+
+| App | Needs | Command |
+| --- | --- | --- |
+| iPhone | Xcode 27 | `xcodebuild test -project ios/Tippi.xcodeproj -scheme Tippi -destination 'platform=iOS Simulator,name=iPhone 17'` |
+| Android | JDK 21 or newer, the Android SDK, and an emulator or phone | `cd android && ./gradlew build connectedDebugAndroidTest` |
+
+After changing an Android dependency, run `./gradlew :app:dependencies --write-locks` in `android/`, and
+commit the lockfile.
 
 ## Keep the apps thin
 
@@ -96,7 +107,7 @@ Breaking any of these is a blocking review comment.
 - Security rules need tests that attack them: a tampered message, a replay, a used code, a frame that
   calls the bridge.
 - Say in the PR which devices and system versions you tried. Pairing, push and the camera need a real
-  phone.
+  iPhone. On Android an emulator will do until the roadmap's full test on real phones.
 
 ## Workflow
 

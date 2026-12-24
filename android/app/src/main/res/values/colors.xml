@@ -1,0 +1,6 @@
+<resources>
+    <color name="panel">#FCFCFD</color>
+    <color name="strong">#1E1E21</color>
+    <color name="body_text">#52525B</color>
+    <color name="icon_background">#1E1E21</color>
+</resources>
