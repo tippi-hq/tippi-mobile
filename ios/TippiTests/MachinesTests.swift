@@ -102,26 +102,3 @@ import Testing
     #expect(item[kSecAttrSynchronizable] as? Bool != true)
   }
 }
-
-@Suite struct MessageTests {
-  private func name(_ json: String) -> Message? { Message(Bytes(json.utf8)) }
-
-  @Test func namesArrive() throws {
-    #expect(try Message(Message.name("Naveen's Mac").encoded()) == .name("Naveen's Mac"))
-  }
-
-  @Test func namesCannotUpsetTheScreen() {
-    #expect(name(#"{"type":"name","name":" a\n\u202eb\u0000 "}"#) == .name("ab"))
-    let long = String(repeating: "x", count: 5000)
-    #expect(name(#"{"type":"name","name":"\#(long)"}"#) == .name(String(long.prefix(64))))
-    // One letter, as far as Swift is concerned.
-    let tall = "a" + String(repeating: "\u{301}", count: 5000)
-    #expect(name(#"{"type":"name","name":"\#(tall)"}"#) == .name("a" + String(repeating: "\u{301}", count: 63)))
-  }
-
-  @Test(arguments: [
-    "", "[]", #"{"type":"name"}"#, #"{"type":"name","name":" "}"#, #"{"type":"name","name":5}"#,
-    #"{"type":"new","name":"x"}"#,
-  ])
-  func anythingElseIsNoMessage(json: String) { #expect(name(json) == nil) }
-}

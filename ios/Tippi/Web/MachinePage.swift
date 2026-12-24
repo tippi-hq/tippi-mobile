@@ -1,0 +1,248 @@
+import Observation
+import WebKit
+
+/// One machine's web UI, running in a web view. It reaches that machine and no other.
+@MainActor
+@Observable
+final class MachinePage: NSObject {
+  enum State: Equatable {
+    case opening
+    case open
+    /// There is no copy yet, and the machine can't be reached.
+    case unreachable
+  }
+
+  static let scheme = "tippi-app"
+  private static let host = "app"
+  static let address = URL(string: "\(scheme)://\(host)/")!  // A constant that is a valid address.
+  private static let bridge = "tippiPhone"
+
+  private(set) var state = State.opening
+  @ObservationIgnored let view: WKWebView
+  @ObservationIgnored var onMachines: () -> Void = {}
+  @ObservationIgnored let machine: DeviceID
+  @ObservationIgnored private let phone: Phone
+  @ObservationIgnored private let saved: SavedUI
+  @ObservationIgnored private var version: WebUI?
+  /// The page's own requests over the bridge: its IDs, and those on the link.
+  @ObservationIgnored private var requests: [String: String] = [:]
+  @ObservationIgnored private var loads: [ObjectIdentifier: Load] = [:]
+
+  /// Something the web view loads by address: a file of the page, or an image from the machine.
+  private struct Load {
+    let task: any WKURLSchemeTask
+    var request: String?
+  }
+
+  init(_ machine: DeviceID, on phone: Phone, storage: WebStorage) {
+    self.machine = machine
+    self.phone = phone
+    saved = SavedUI(in: storage.folder(for: machine)) { [weak phone] path in
+      try await phone?.download(path, from: machine) ?? { throw LinkError.closed }()
+    }
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = storage.websiteData(for: machine)
+    configuration.allowsInlineMediaPlayback = true
+    let handlers = WeakHandlers()
+    configuration.setURLSchemeHandler(handlers, forURLScheme: Self.scheme)
+    configuration.userContentController.add(handlers, name: Self.bridge)
+    // The same shape as Android's own bridge object, so the page needs to know only one.
+    configuration.userContentController.addUserScript(
+      WKUserScript(
+        source: """
+          window.\(Self.bridge) = {
+            onmessage: null,
+            postMessage: (text) => window.webkit.messageHandlers.\(Self.bridge).postMessage(text),
+          };
+          """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    view = WKWebView(frame: .zero, configuration: configuration)
+    super.init()
+    handlers.page = self
+    view.navigationDelegate = self
+    view.uiDelegate = self
+    view.scrollView.contentInsetAdjustmentBehavior = .never
+    // Each screen of the page is a step in its history, so the swipe goes back from one.
+    view.allowsBackForwardNavigationGestures = true
+    view.isOpaque = false
+    #if DEBUG
+      view.isInspectable = true
+    #endif
+  }
+
+  /// Opens the page, from the saved copy if there is one. Then looks for a newer version.
+  func open() async {
+    state = .opening
+    do {
+      version = try await saved.open()
+    } catch {
+      state = .unreachable
+      return
+    }
+    view.load(URLRequest(url: Self.address))
+    state = .open
+    // Without the machine, the copy does until the next time.
+    try? await saved.update()
+  }
+
+  /// Ends whatever the page still waits for.
+  func forgetRequests() {
+    for id in requests.values { phone.cancel(id) }
+    requests = [:]
+  }
+
+  // MARK: The bridge
+
+  fileprivate func receive(_ message: WKScriptMessage) {
+    // A frame can post messages too, and may be a page that an agent wrote.
+    let origin = message.frameInfo.securityOrigin
+    guard message.frameInfo.isMainFrame, origin.protocol == Self.scheme, origin.host == Self.host,
+      let text = message.body as? String
+    else { return }
+    receive(text)
+  }
+
+  func receive(_ text: String) {
+    switch PageMessage(text) {
+    case .request(let id, let request):
+      guard requests[id] == nil else { return }
+      requests[id] = phone.ask(request, of: machine) { [weak self] answer in
+        guard let self else { return }
+        if answer == .ended || answer == .lost { requests[id] = nil }
+        tell(PageAnswer(answer, to: id))
+      }
+    case .cancel(let id):
+      if let request = requests.removeValue(forKey: id) { phone.cancel(request) }
+    case .machines: onMachines()
+    case nil: break
+    }
+  }
+
+  private func tell(_ answer: PageAnswer) {
+    guard let data = try? JSONEncoder().encode(answer) else { return }
+    view.callAsyncJavaScript(
+      "window.\(Self.bridge).onmessage?.({ data })",
+      arguments: ["data": String(decoding: data, as: UTF8.self)], in: nil, in: .page)
+  }
+
+  // MARK: Loading by address
+
+  fileprivate func start(_ task: any WKURLSchemeTask) {
+    guard let url = task.request.url, url.host() == Self.host, task.request.httpMethod == "GET"
+    else { return task.didFailWithError(URLError(.unsupportedURL)) }
+    let key = ObjectIdentifier(task)
+    loads[key] = Load(task: task)
+    if url.path().hasPrefix("/v1/") {
+      load(url, key)
+    } else {
+      Task { await loadFile(url.path(percentEncoded: false), url, key) }
+    }
+  }
+
+  fileprivate func stop(_ task: any WKURLSchemeTask) {
+    // Nothing may be said to a task after this, or WebKit ends the app.
+    if let request = loads.removeValue(forKey: ObjectIdentifier(task))?.request {
+      phone.cancel(request)
+    }
+  }
+
+  private func loadFile(_ path: String, _ url: URL, _ key: ObjectIdentifier) async {
+    guard let version, let file = version.file(at: path) else { return respond(url, key, 404) }
+    guard let content = try? await saved.content(of: file) else {
+      loads.removeValue(forKey: key)?.task.didFailWithError(URLError(.notConnectedToInternet))
+      return
+    }
+    let headers = [
+      "content-type": file.type, "content-security-policy": version.policy,
+      "x-content-type-options": "nosniff", "cache-control": "no-store",
+    ]
+    respond(url, key, 200, headers, content)
+  }
+
+  private func respond(
+    _ url: URL, _ key: ObjectIdentifier, _ status: Int, _ headers: [String: String] = [:],
+    _ content: Data = Data()
+  ) {
+    guard let task = loads.removeValue(forKey: key)?.task,
+      let response = HTTPURLResponse(
+        url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
+    else { return }
+    task.didReceive(response)
+    task.didReceive(content)
+    task.didFinish()
+  }
+
+  /// Images and other files that agents made, as they come from the machine.
+  private func load(_ url: URL, _ key: ObjectIdentifier) {
+    let query = url.query().map { "?\($0)" } ?? ""
+    var request = Request(path: url.path() + query)
+    request.headers["range"] = loads[key]?.task.request.value(forHTTPHeaderField: "Range")
+    loads[key]?.request = phone.ask(request, of: machine) { [weak self] answer in
+      guard let self, let task = loads[key]?.task else { return }
+      switch answer {
+      case .started(let status, let headers):
+        guard
+          let response = HTTPURLResponse(
+            url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
+        else { return }
+        task.didReceive(response)
+      case .content(let content): task.didReceive(Data(content))
+      case .ended:
+        loads[key] = nil
+        task.didFinish()
+      case .lost:
+        loads[key] = nil
+        task.didFailWithError(URLError(.networkConnectionLost))
+      }
+    }
+  }
+}
+
+extension MachinePage: WKNavigationDelegate, WKUIDelegate {
+  func webView(
+    _ webView: WKWebView, decidePolicyFor action: WKNavigationAction
+  ) async -> WKNavigationActionPolicy {
+    guard let url = action.request.url else { return .cancel }
+    let isPage = url.scheme == Self.scheme && url.host() == Self.host
+    guard action.targetFrame?.isMainFrame ?? true else {
+      // Frames show previews, and never a website.
+      return isPage || ["about", "blob", "data"].contains(url.scheme) ? .allow : .cancel
+    }
+    if isPage, !url.path().hasPrefix("/v1/") { return .allow }
+    // Only a tap may leave the app, not a script.
+    if action.navigationType == .linkActivated { openOutside(url) }
+    return .cancel
+  }
+
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    forgetRequests()
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+
+  func webView(
+    _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+    for action: WKNavigationAction, windowFeatures: WKWindowFeatures
+  ) -> WKWebView? {
+    // Frames have no business opening anything.
+    if action.sourceFrame.isMainFrame, let url = action.request.url { openOutside(url) }
+    return nil
+  }
+
+  private func openOutside(_ url: URL) {
+    guard ["https", "http", "mailto"].contains(url.scheme) else { return }
+    UIApplication.shared.open(url)
+  }
+}
+
+/// WebKit keeps its handlers as long as the web view, which the page owns: without this, neither would go.
+@MainActor
+private final class WeakHandlers: NSObject, WKURLSchemeHandler, WKScriptMessageHandler {
+  weak var page: MachinePage?
+
+  func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) { page?.start(task) }
+  func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) { page?.stop(task) }
+
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage
+  ) { page?.receive(message) }
+}
