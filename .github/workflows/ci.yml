@@ -42,5 +42,8 @@ jobs:
         with:
           api-level: 29
           arch: x86_64
+          # The plain image has an older web view than any phone with Google Play, and it never updates.
+          target: google_apis
           working-directory: android
-          script: ./gradlew connectedDebugAndroidTest
+          # Gradle doesn't say which tests failed.
+          script: ./gradlew connectedDebugAndroidTest || { grep -rh -A3 '<failure' app/build/outputs/androidTest-results; exit 1; }
