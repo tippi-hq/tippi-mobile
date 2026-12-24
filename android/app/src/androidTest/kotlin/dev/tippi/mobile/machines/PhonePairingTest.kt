@@ -91,14 +91,16 @@ class PhonePairingTest {
         assertEquals(Phone.Pairing.Failed(LinkError.CodeUnknown), bench.phone.pairing)
         bench.pair(mac.code("other.example.com"))
         assertEquals(Phone.Pairing.Failed(LinkError.CodeUnknown), bench.phone.pairing)
+        assertFalse(bench.phone.mayNeedToScan)
         assertEquals(listOf("relay.example.com", "other.example.com"), bench.hosts)
     }
 
     @Test
     fun theFirstTypedCodeUsesTippisRelay() = test { bench ->
         bench.refuse("find", "invite_invalid")
-        bench.pair(typed("ABCDEF-GH00"))
+        bench.pair(typed("ABCDE-FGHIJ"))
         assertEquals(Phone.Pairing.Failed(LinkError.CodeUnknown), bench.phone.pairing)
+        assertTrue(bench.phone.mayNeedToScan)
         assertEquals(listOf("relay.tippi.dev"), bench.hosts)
     }
 
@@ -106,9 +108,13 @@ class PhonePairingTest {
     fun aNewConnectionFollowsTooManyTries() = test { bench ->
         bench.pair(mac.code())
         bench.refuse("find", "too_many_finds")
-        bench.pair(typed("ABCDEF-GH01"))
+        bench.pair(typed("ABCDE-FGHIK"))
         assertEquals(Phone.Pairing.Failed(LinkError.TooManyFinds), bench.phone.pairing)
         until { bench.relays.size == 2 }
+        bench.refuse("find", "invite_invalid")
+        bench.pair(typed("ABCDE-FGHIL"))
+        assertEquals(Phone.Pairing.Failed(LinkError.CodeUnknown), bench.phone.pairing)
+        assertFalse(bench.phone.mayNeedToScan)
     }
 
     @Test
