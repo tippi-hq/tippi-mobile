@@ -10,6 +10,7 @@ struct RootView: View {
 
   let phone: Phone
   let iconMenu: IconMenu
+  let notices: Notices
   private let storage = WebStorage()
   @State private var sheet: Sheet?
   @State private var page: MachinePage?
@@ -49,10 +50,16 @@ struct RootView: View {
       guard phone.isOnScreen else { return }
       if hasAppeared, let page { Task { await page.refresh() } }
       hasAppeared = true
+      Task { await notices.tidyUp() }
     }
     .onChange(of: iconMenu.wantsMachines, initial: true) {
       if iconMenu.wantsMachines, !machines.isEmpty, sheet == nil { sheet = .machines }
       iconMenu.wantsMachines = false
+    }
+    .onChange(of: notices.wanted, initial: true) { openWanted() }
+    // The first time the app comes on screen, and with each machine that is paired from then on.
+    .task(id: phone.isOnScreen ? machines.map(\.id) : nil) {
+      if phone.isOnScreen { await notices.arrange() }
     }
     // At the start too, because what an open page used can't be deleted until the app starts again.
     .onChange(of: machines.map(\.id), initial: true) { before, now in
@@ -77,13 +84,28 @@ struct RootView: View {
     sheet = nil
   }
 
+  /// Opens the chat of a notification that was tapped. If its machine's page isn't there yet, that opens on
+  /// the chat.
+  private func openWanted() {
+    guard let wanted = notices.wanted else { return }
+    guard machines.contains(where: { $0.id == wanted.machine }) else { return notices.wanted = nil }
+    chosen = wanted.machine.text
+    sheet = nil
+    guard let page, page.machine == wanted.machine else { return }
+    notices.wanted = nil
+    page.show(wanted.chat)
+  }
+
   private func openPage() async {
     page?.forgetRequests()
     page = nil
+    notices.visible = nil
     guard hasAppeared, let current else { return }
     let page = MachinePage(current.id, on: phone, storage: storage)
     page.onMachines = { sheet = .machines }
+    page.onChat = { notices.visible = $0.map { (current.id, $0) } }
     self.page = page
+    openWanted()
     await page.open()
   }
 }

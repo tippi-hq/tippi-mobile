@@ -7,13 +7,17 @@ struct TippiApp: App {
   /// Nil if the Keychain can't be read. Starting over instead would lose every pairing.
   @State private var phone: Phone?
 
-  init() { _phone = State(initialValue: Self.openPhone()) }
+  init() {
+    let phone = Self.openPhone()
+    _phone = State(initialValue: phone)
+    if let phone { Notices.shared.start(phone) }
+  }
 
   var body: some Scene {
     WindowGroup {
       Group {
         if let phone {
-          RootView(phone: phone, iconMenu: .shared)
+          RootView(phone: phone, iconMenu: .shared, notices: .shared)
         } else {
           ContentUnavailableView(
             "tippi can't read its keys", systemImage: "key.slash",
@@ -25,9 +29,15 @@ struct TippiApp: App {
       }
       .onChange(of: scenePhase, initial: true) {
         // iOS can start the app before the phone is first unlocked, when there are no keys to read yet.
-        if phone == nil, scenePhase == .active { phone = Self.openPhone() }
+        if phone == nil, scenePhase == .active {
+          phone = Self.openPhone()
+          if let phone { Notices.shared.start(phone) }
+        }
         // Inactive is only a moment, such as an alert or the app switcher.
-        if scenePhase != .inactive { phone?.isOnScreen = scenePhase == .active }
+        if scenePhase != .inactive {
+          OnScreen.set(scenePhase == .active)
+          phone?.isOnScreen = scenePhase == .active
+        }
       }
     }
   }

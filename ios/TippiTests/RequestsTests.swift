@@ -237,4 +237,34 @@ import Testing
     // The machine stops working on the ones that nobody waits for any more.
     await bench.until { cancelled.count == 3 }
   }
+
+  /// Each part would otherwise buy it more time.
+  @Test func aSlowAnswerHasToBeWholeWithinTheLimit() async throws {
+    mac.reply = { [self] message in
+      guard case .request(let id, _, _, _, _) = message else { return [] }
+      Task {
+        for number in 1..<20 {
+          try? await Task.sleep(for: .milliseconds(50))
+          guard let relay = try? relay else { return }
+          mac.say(.part(id: id, number: number, content("a", more: number < 19)), over: relay)
+        }
+      }
+      return [.response(id: id, status: 200, headers: [:], content("a", more: true))]
+    }
+    await #expect(throws: LinkError.timeout) {
+      try await phone.fetch(Request(path: "/slow"), from: mac.id, limit: .milliseconds(400))
+    }
+  }
+
+  @Test func anAnswerCanBeAsLargeAsWasAskedForAndNoLarger() async throws {
+    mac.reply = { [self] message in
+      guard case .request(let id, _, _, _, _) = message else { return [] }
+      return [.response(id: id, status: 200, headers: [:], content("1234"))]
+    }
+    let request = Request(path: "/v1/x")
+    #expect(try await phone.fetch(request, from: mac.id, largest: 4).count == 4)
+    await #expect(throws: LinkError.refused) {
+      try await phone.fetch(request, from: mac.id, largest: 3)
+    }
+  }
 }

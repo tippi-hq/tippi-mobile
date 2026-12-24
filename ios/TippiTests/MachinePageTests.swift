@@ -71,7 +71,11 @@ import WebKit
     }
     bench.phone.isOnScreen = true
     try await bench.pair(mac)
-    page = MachinePage(mac.id, on: bench.phone, storage: WebStorage(in: folder))
+    let board = FakeBoard()
+    board.allows = .denied
+    let notices = Notices()
+    notices.start(bench.phone, board: board)
+    page = MachinePage(mac.id, on: bench.phone, storage: WebStorage(in: folder), notices: notices)
     await page.open()
     while try await js("document.title") as? String != "page" { try await Task.sleep(for: .milliseconds(20)) }
   }
@@ -234,6 +238,27 @@ import WebKit
     page.onMachines = { opened += 1 }
     try await js("ask({ type: 'machines' })")
     await bench.until { opened == 1 }
+  }
+
+  @Test func aNotificationOpensItsChat() async throws {
+    var chats: [String?] = []
+    page.onChat = { chats.append($0) }
+    let id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+    page.show(try #require(ChatPlace(sessionId: id, focusId: id)))
+    await bench.until { page.view.url?.absoluteString == "tippi-app://app/chat/\(id)?focus=\(id)" }
+    #expect(chats.last == id)
+    while try await js("location.pathname") as? String != "/chat/\(id)" {
+      try await Task.sleep(for: .milliseconds(20))
+    }
+    try await js("history.pushState(null, '', '/chats')")
+    await bench.until { chats.last == .some(nil) }
+  }
+
+  @Test func thePageHearsWhetherNotificationsAreAllowed() async throws {
+    try await js("ask({ type: 'notifications', id: 'a', ask: 'permission' })")
+    let answer = try await heard(1).first as? [String: String]
+    #expect(answer?["type"] == "notifications" && answer?["id"] == "a")
+    #expect(answer?["ask"] == "permission" && answer?["permission"] == "denied")
   }
 
   @Test func whatIsLeftOfAnUnpairedMachineIsDeleted() async throws {
