@@ -188,12 +188,15 @@ class SharingTest {
 
     @Test
     fun aFileThatNeverComesIsGivenUp() = onMain { _: CoroutineScope ->
-        val (from, _) = ParcelFileDescriptor.createPipe()
+        val (from, to) = ParcelFileDescriptor.createPipe()
         val failure = try {
             withTimeout(5.seconds) { with(BadApp { from }).copyIn(theirs, folder, silence = 100.milliseconds) }
             null
         } catch (failure: IOException) {
             failure
+        } finally {
+            // Only now: the file would end if this end were closed, also by the garbage collector.
+            to.close()
         }
         assertNotNull(failure)
         assertEquals(0, left)
