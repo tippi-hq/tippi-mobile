@@ -1,6 +1,7 @@
 package dev.tippi.mobile.link
 
 import java.net.URLDecoder
+import java.util.Locale
 
 /** A one-time code from another device. Anyone who sees it can pair, once. */
 sealed interface PairingCode {
@@ -42,7 +43,7 @@ class ScannedCode private constructor(
 }
 
 /**
- * A code short enough to type, such as K7QM4X-10TP. The relay finds the device by its [name], and must
+ * A code short enough to type, such as KQOMX-WITPB. The relay finds the device by its [name], and must
  * never see its [secret].
  */
 class TypedCode private constructor(val name: String, val secret: String) : PairingCode {
@@ -50,27 +51,39 @@ class TypedCode private constructor(val name: String, val secret: String) : Pair
     val invite get() = Primitives.derive("tippi v2 code name", name.encodeToByteArray()).base64URL
 
     companion object {
-        /** Digits and capital letters, without the ones that look like others: I, L, O and U. */
-        private const val CHARACTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
         private const val NAME_LENGTH = 6
-        private const val SECRET_LENGTH = 4
+        private const val LENGTH = 10
 
         fun parse(text: String): TypedCode? {
             val typed = clean(text)
-            if (typed.length != NAME_LENGTH + SECRET_LENGTH) return null
-            if (typed.any { it !in CHARACTERS }) return null
+            if (typed.length != LENGTH || !isLetters(typed)) return null
             return TypedCode(typed.take(NAME_LENGTH), typed.drop(NAME_LENGTH))
         }
 
-        /** Takes out what doesn't matter and settles which character was meant. */
+        /** What the field shows after a change: capital letters, and the dash once the first half is in. */
+        fun whileTyping(text: String, before: String): String {
+            // The letter goes with the dash, or the dash would come straight back.
+            if ("$text-" == before) return text.dropLast(1)
+            val typed = clean(text)
+            // A pasted link is left alone.
+            if (typed.length > LENGTH || !isLetters(typed)) return text
+            // The dash only moves for letters added at the end, because the cursor moves there.
+            if (!text.startsWith(before)) return text.uppercase(Locale.ROOT)
+            if (typed.length < LENGTH / 2) return typed
+            return "${typed.take(LENGTH / 2)}-${typed.drop(LENGTH / 2)}"
+        }
+
+        private fun isLetters(text: String) = text.all { it in 'A'..'Z' }
+
+        /** Takes out what doesn't matter and settles which letter was meant. */
         private fun clean(text: String) = text
             .filterNot { it.isWhitespace() || it.category == CharCategory.DASH_PUNCTUATION }
             // Only ASCII, because upper-casing other letters differs between languages: ß becomes SS.
             .map { if (it in 'a'..'z') it.uppercaseChar() else it }
             .joinToString("") {
                 when (it) {
-                    'O' -> "0"
-                    'I', 'L' -> "1"
+                    '0' -> "O"
+                    '1' -> "I"
                     else -> it.toString()
                 }
             }

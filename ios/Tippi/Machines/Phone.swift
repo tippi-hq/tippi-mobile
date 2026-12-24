@@ -18,6 +18,8 @@ final class Phone {
 
   let machines: Machines
   private(set) var pairing = Pairing.idle
+  /// Whether a typed code may have failed because it is on a relay that only its QR code can name.
+  private(set) var mayNeedToScan = false
   /// Whether the app is on screen. The link is closed the rest of the time, because iOS would freeze it.
   var isOnScreen = false {
     didSet {
@@ -83,6 +85,7 @@ final class Phone {
   func pair(with code: PairingCode) async {
     guard pairing != .underway else { return }
     pairing = .underway
+    mayNeedToScan = false
     do {
       _ = try await connection(to: relay(for: code)).pair(with: code)
       pairing = .idle
@@ -90,6 +93,9 @@ final class Phone {
       let error = error as? LinkError ?? .refused
       // The relay counts tries for each connection, so the next one needs a new one.
       if error == .tooManyFinds { disconnect() }
+      if case .typed = code, machines.all.isEmpty {
+        mayNeedToScan = [.codeUnknown, .closed, .timeout, .signInFailed].contains(error)
+      }
       pairing = .failed(error)
     }
     settle()

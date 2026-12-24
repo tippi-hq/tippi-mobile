@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -76,7 +77,9 @@ fun PairingView(phone: Phone, onClose: (() -> Unit)?) {
     var notACode by remember { mutableStateOf<Int?>(null) }
     val pairing = phone.pairing
     val isPairing = pairing == Phone.Pairing.Underway
-    val problem = notACode ?: (pairing as? Phone.Pairing.Failed)?.error?.explanation
+    val failure = (pairing as? Phone.Pairing.Failed)?.error?.explanation?.let { stringResource(it) }
+    val scanInstead = if (phone.mayNeedToScan) " " + stringResource(R.string.pairing_scan_instead) else ""
+    val problem = notACode?.let { stringResource(it) } ?: failure?.plus(scanInstead)
 
     var lastScanned by remember { mutableStateOf<String?>(null) }
     var failedAt by remember { mutableStateOf<Duration?>(null) }
@@ -135,8 +138,8 @@ fun PairingView(phone: Phone, onClose: (() -> Unit)?) {
         }
         if (problem != null) {
             Words(
-                stringResource(problem), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 14.5.sp,
-                R.color.danger, align = TextAlign.Center)
+                problem, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, 14.5.sp, R.color.danger,
+                align = TextAlign.Center)
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -173,6 +176,16 @@ private fun CodeField(
     BasicTextField(
         state, modifier.semantics { contentDescription = label },
         enabled = isEnabled,
+        inputTransformation = {
+            val text = asCharSequence().toString()
+            val shown = TypedCode.whileTyping(text, originalText.toString())
+            if (shown != text) {
+                val cursor = selection
+                replace(0, length, shown)
+                // In the middle only the case changes, and the cursor stays there.
+                if (shown.length == text.length) selection = cursor else placeCursorAtEnd()
+            }
+        },
         textStyle = style,
         lineLimits = TextFieldLineLimits.SingleLine,
         cursorBrush = SolidColor(colorResource(R.color.strong)),
