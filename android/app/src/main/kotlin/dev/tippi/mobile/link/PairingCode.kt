@@ -42,21 +42,24 @@ class ScannedCode private constructor(
 }
 
 /**
- * A code short enough to type, such as K7QM-4XTP. The relay finds the device by its [name], and must
+ * A code short enough to type, such as K7QM4X-10TP. The relay finds the device by its [name], and must
  * never see its [secret].
  */
 class TypedCode private constructor(val name: String, val secret: String) : PairingCode {
-    /** The ID the relay knows this code by. It says nothing about the secret half. */
+    /** The ID the relay knows this code by. It says nothing about the secret. */
     val invite get() = Primitives.derive("tippi v2 code name", name.encodeToByteArray()).base64URL
 
     companion object {
         /** Digits and capital letters, without the ones that look like others: I, L, O and U. */
         private const val CHARACTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+        private const val NAME_LENGTH = 6
+        private const val SECRET_LENGTH = 4
 
         fun parse(text: String): TypedCode? {
             val typed = clean(text)
-            if (typed.length != 8 || typed.any { it !in CHARACTERS }) return null
-            return TypedCode(typed.take(4), typed.drop(4))
+            if (typed.length != NAME_LENGTH + SECRET_LENGTH) return null
+            if (typed.any { it !in CHARACTERS }) return null
+            return TypedCode(typed.take(NAME_LENGTH), typed.drop(NAME_LENGTH))
         }
 
         /** Takes out what doesn't matter and settles which character was meant. */

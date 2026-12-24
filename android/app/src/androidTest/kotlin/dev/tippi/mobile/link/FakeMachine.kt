@@ -17,7 +17,7 @@ class FakeMachine {
         private set
 
     /** Never the same one twice, because the app remembers the codes it has tried. */
-    val typedCode = String(CharArray(8) { "0123456789ABCDEFGHJKMNPQRSTVWXYZ".random() })
+    val typedCode = String(CharArray(10) { "0123456789ABCDEFGHJKMNPQRSTVWXYZ".random() })
 
     /** Shared through the code. A typed one takes an exchange first. */
     private var codeSecret = Primitives.random(32)
