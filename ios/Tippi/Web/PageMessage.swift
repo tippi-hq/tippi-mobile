@@ -9,6 +9,8 @@ enum PageMessage: Equatable {
   case refused(id: String, status: Int)
   /// Opens the app's own list of paired machines.
   case machines
+  /// Something of the page is on screen. The app's own script says so, not the web UI.
+  case drawn
   case notifications(id: String, AboutNotifications)
   /// Has the user pick files. `original` leaves photos and videos as they are.
   case pick(id: String, from: Source, original: Bool)
@@ -57,6 +59,7 @@ enum PageMessage: Equatable {
     }
     switch message.type {
     case "machines": self = .machines
+    case "drawn": self = .drawn
     case "notifications":
       guard let id = message.id, let ask = message.ask.flatMap(AboutNotifications.init) else { return nil }
       self = .notifications(id: id, ask)

@@ -169,6 +169,48 @@ import WebKit
     #expect(try await js("document.title") as? String == "page")
   }
 
+  /// Its files may take seconds to come the first time, and nobody should look at a blank page for that long.
+  @Test func thePageCountsAsDrawnOnceThereIsSomethingToSee() async throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+    let window = UIWindow(windowScene: scene)
+    window.addSubview(page.view)
+    page.view.frame = window.bounds
+    window.isHidden = false
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(page.state == .open)
+    #expect(!page.hasDrawn)
+    try await js("void document.documentElement.append('Hello')")
+    let start = ContinuousClock.now
+    await bench.until { page.hasDrawn }
+    // Sooner than when the app stops waiting for it.
+    #expect(ContinuousClock.now - start < .seconds(5))
+  }
+
+  /// They may take longer over a slow link than the app waits for a page that says nothing.
+  @Test func aPageDoesNotCountAsDrawnWhileItsFilesAreStillComing() async throws {
+    let usual = mac.reply
+    var asked: Message?
+    mac.reply = {
+      guard case .request(_, _, "/index.html", _, _) = $0 else { return usual($0) }
+      asked = $0
+      return []
+    }
+    let new = MachinePage(
+      mac.id, on: bench.phone,
+      storage: WebStorage(in: URL.temporaryDirectory.appending(path: UUID().uuidString)),
+      drawingLimit: .milliseconds(300))
+    let opening = Task { await new.open() }
+    await bench.until { asked != nil }
+    try await Task.sleep(for: .seconds(1))
+    #expect(new.state == .open)
+    #expect(!new.hasDrawn)
+    let relay = try #require(bench.relays.last?.relay)
+    for answer in usual(try #require(asked)) { mac.say(answer, over: relay) }
+    // This page has nothing to draw, so the web view never says that it did.
+    await bench.until { new.hasDrawn }
+    await opening.value
+  }
+
   @Test func backOnScreenItTriesAgainOrLooksForANewerVersion() async throws {
     // Nothing saved, and the machine can't be asked.
     bench.phone.isOnScreen = false

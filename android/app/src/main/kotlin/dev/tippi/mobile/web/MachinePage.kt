@@ -33,8 +33,11 @@ import dev.tippi.mobile.machines.Phone
 import dev.tippi.mobile.machines.download
 import dev.tippi.mobile.push.ChatPlace
 import dev.tippi.mobile.push.Notices
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
@@ -45,7 +48,7 @@ import kotlinx.coroutines.withContext
 class MachinePage(
     val machine: DeviceID, private val phone: Phone, private val notices: Notices, storage: WebStorage,
     private val context: Context, screen: FileScreen, picked: PickedFiles, private val inbox: SharedInbox,
-    private val oldestWebView: Int = OLDEST_WEB_VIEW,
+    private val oldestWebView: Int = OLDEST_WEB_VIEW, private val drawingLimit: Duration = 15.seconds,
 ) {
     enum class State {
         Opening,
@@ -59,6 +62,10 @@ class MachinePage(
     }
 
     var state by mutableStateOf(State.Opening)
+        private set
+
+    /** Whether the open page shows anything yet. The first time, its files still have to come from the machine. */
+    var hasDrawn by mutableStateOf(false)
         private set
 
     /** Null until the page opens. */
@@ -103,6 +110,7 @@ class MachinePage(
     private val onShared = { tell(SHARED) }
     private var isLoading = false
     private var isUpdating = false
+    private var drawing: Job? = null
 
     /** The page's own requests over the bridge: its IDs, and those on the link. */
     private val requests = mutableMapOf<String, String>()
@@ -124,7 +132,15 @@ class MachinePage(
             state = State.Unreachable
             return
         }
+        hasDrawn = false
         load(start)
+        drawing?.cancel()
+        drawing = scope.launch {
+            while (isLoading) delay(100.milliseconds)
+            // A blank page is better than none, should the web view never say that it drew something.
+            delay(drawingLimit)
+            hasDrawn = true
+        }
         start = "/"
         state = State.Open
         update()
@@ -150,6 +166,7 @@ class MachinePage(
     /** Ends the page and whatever it still waits for. */
     fun close() {
         forgetRequests()
+        drawing?.cancel()
         // The next page may have opened already.
         if (inbox.onChange === onShared) inbox.onChange = {}
         loads.end()
@@ -203,6 +220,9 @@ class MachinePage(
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             setBackgroundColor(Color.TRANSPARENT)
             webViewClient = Client()
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(this, SAY_WHEN_DRAWN, setOf("https://$host"))
+            }
             WebViewCompat.addWebMessageListener(this, BRIDGE, setOf("https://$host")) {
                     _, message, origin, isMainFrame, reply ->
                 // A frame can post messages too, and may be a page that an agent wrote.
@@ -226,6 +246,10 @@ class MachinePage(
             is PageMessage.Refused -> reply(message.toPage())
             is PageMessage.Cancel -> requests.remove(message.id)?.let(phone::cancel)
             PageMessage.Machines -> onMachines()
+            PageMessage.Drawn -> {
+                drawing?.cancel()
+                hasDrawn = true
+            }
             is PageMessage.Notifications -> scope.launch { answer(message, reply) }
             is PageMessage.Pick ->
                 scope.launch { reply(files.pick(message.from, message.original).toPage(message)) }
@@ -323,6 +347,15 @@ class MachinePage(
 
     companion object {
         private const val BRIDGE = "tippiPhone"
+
+        /** The same as on the iPhone. */
+        private const val SAY_WHEN_DRAWN = """
+            if (window === top) new PerformanceObserver((list, observer) => {
+              if (!list.getEntriesByName('first-contentful-paint').length) return;
+              observer.disconnect();
+              window.$BRIDGE.postMessage('{"type":"drawn"}');
+            }).observe({ type: 'paint', buffered: true });
+        """
 
         /** Says that there is something to ask for. */
         private const val SHARED = """{"type":"shared"}"""
