@@ -193,7 +193,7 @@ class RootViewTest {
             if (it is Message.Request) listOf(Message.Response(it.id, 500, emptyMap(), Message.Part())) else emptyList()
         }
         pair()
-        see("Can't reach Mac or server")
+        see("No answer from Mac or server")
         mac.reply = { emptyList() }
         tap("Try again")
         tap("Paired machines")

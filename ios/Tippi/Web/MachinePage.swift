@@ -10,6 +10,8 @@ final class MachinePage: NSObject {
     case open
     /// There is no copy yet, and the machine can't be reached.
     case unreachable
+    /// There is no copy yet, and the machine gives none. An old tippi can pair, and knows of no more.
+    case unanswered
   }
 
   static let scheme = "tippi-app"
@@ -55,14 +57,14 @@ final class MachinePage: NSObject {
   init(
     _ machine: DeviceID, on phone: Phone, storage: WebStorage, notices: Notices = .shared,
     picked: PickedFiles = .shared, inbox: SharedInbox = .shared, screen: (any FileScreen)? = nil,
-    drawingLimit: Duration = .seconds(15)
+    drawingLimit: Duration = .seconds(15), patience: Duration = .seconds(45)
   ) {
     self.machine = machine
     self.phone = phone
     self.notices = notices
     self.drawingLimit = drawingLimit
     saved = SavedUI(in: storage.folder(for: machine)) { [weak phone] path in
-      try await phone?.download(path, from: machine) ?? { throw LinkError.closed }()
+      try await phone?.download(path, from: machine, patience: patience) ?? { throw LinkError.closed }()
     }
     loads = PageLoads(from: machine, on: phone, saved: saved, picked: picked)
     let configuration = WKWebViewConfiguration()
@@ -113,6 +115,9 @@ final class MachinePage: NSObject {
     do {
       version = try await saved.open()
       loads.version = version
+    } catch LinkError.timeout, LinkError.refused {
+      state = .unanswered
+      return
     } catch {
       state = .unreachable
       return
@@ -141,7 +146,7 @@ final class MachinePage: NSObject {
     switch state {
     case .opening: break
     case .open: await update()
-    case .unreachable: await open()
+    case .unreachable, .unanswered: await open()
     }
   }
 

@@ -14,14 +14,24 @@ struct MachinePageView: View {
         .overlay { if !page.hasDrawn { opening } }
     case .opening: opening
     case .unreachable:
-      ContentUnavailableView {
-        Label("Can't reach \(machine.shownName)", systemImage: "wifi.slash")
-      } description: {
-        Text("Check that tippi is open there, and that both are online.")
-      } actions: {
-        Button("Try again") { Task { await page.open() } }.buttonStyle(.borderedProminent)
-        Button("Paired machines", action: onMachines)
-      }
+      problem(
+        "Can't reach \(machine.shownName)", image: "wifi.slash",
+        detail: "Check that tippi is open there, and that both are online.")
+    case .unanswered:
+      problem(
+        "No answer from \(machine.shownName)", image: "arrow.down.circle",
+        detail: "Its tippi may be too old for this app. Update tippi there, then try again.")
+    }
+  }
+
+  private func problem(_ title: String, image: String, detail: String) -> some View {
+    ContentUnavailableView {
+      Label(title, systemImage: image)
+    } description: {
+      Text(detail)
+    } actions: {
+      Button("Try again") { Task { await page.open() } }.buttonStyle(.borderedProminent)
+      Button("Paired machines", action: onMachines)
     }
   }
 
